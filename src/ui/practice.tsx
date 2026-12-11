@@ -9,7 +9,9 @@ import {
   HUMAN_POD,
   isBasic,
   MAX_DECK,
+  MAX_NAME,
   MIN_DECK,
+  nameProblem,
   poolCounts,
   rateDeck,
   seatNames,
@@ -19,8 +21,9 @@ import {
 import { loadPod, type PodResult, type StoredPod } from '../advisor/transcript';
 import { explain, startTournament, tournamentStatus, type Explanation } from './api';
 import { CardName } from './cards';
+import { storage } from './storage';
 import { ColorDots, ExplainBox, ManaCost, PackGrid, PoolPanel, pts, ReadPanel } from './components';
-import { PodView } from './tournament';
+import { finish, PodView } from './tournament';
 
 interface Tally {
   agreed: number;
@@ -28,9 +31,29 @@ interface Tally {
   last: { took: string; suggested: string } | null;
 }
 
+/** The saved draft in progress, replayed from its seed and picks; a fresh draft if there is none or it no longer replays. */
+function resume(set: SetData): { draft: Draft; tally: Tally } {
+  const saved = storage.practice();
+  if (saved) {
+    try {
+      let d = newDraft(set, saved.seed, HUMAN_POD);
+      for (const p of saved.picks) d = step(set, d, p);
+      return { draft: d, tally: { ...saved.tally, last: null } };
+    } catch {
+      storage.setPractice(null);
+    }
+  }
+  return { draft: newDraft(set, Math.floor(Math.random() * 1e9), HUMAN_POD), tally: { agreed: 0, total: 0, last: null } };
+}
+
 export function Practice({ set }: { set: SetData }) {
-  const [draft, setDraft] = useState<Draft>(() => newDraft(set, Math.floor(Math.random() * 1e9), HUMAN_POD));
-  const [tally, setTally] = useState<Tally>({ agreed: 0, total: 0, last: null });
+  const [initial] = useState(() => resume(set));
+  const [draft, setDraft] = useState<Draft>(initial.draft);
+  const [tally, setTally] = useState<Tally>(initial.tally);
+  // Keep the draft across reloads.
+  useEffect(() => {
+    storage.setPractice({ seed: draft.seed, picks: draft.seats[0].history.map((h) => h.pick), tally: { agreed: tally.agreed, total: tally.total } });
+  }, [draft, tally]);
   const [explanation, setExplanation] = useState<Explanation | null>(null);
   const history = draft.seats[0].history;
   const advice = useMemo(
@@ -51,6 +74,7 @@ export function Practice({ set }: { set: SetData }) {
   };
 
   const restart = () => {
+    storage.setDeck(null);
     setDraft(newDraft(set, Math.floor(Math.random() * 1e9), HUMAN_POD));
     setTally({ agreed: 0, total: 0, last: null });
     setExplanation(null);
@@ -82,13 +106,13 @@ export function Practice({ set }: { set: SetData }) {
               Pack {advice.packNumber + 1}, pick {advice.pickNumber + 1}
             </h2>
             <p class="muted">
-              Cards are in pack order: mythic, rare, uncommon, common. Click the card you take, or press Enter for the suggested one (★). This pack passes {dir}.
+              Tap a card to take it. <span class="hide-phone">Enter takes the ★ suggestion. </span>Passes {dir}.
             </p>
           </div>
           <div class="tally">
             {tally.total > 0 && (
-              <span>
-                You agreed with the advisor on {tally.agreed} of {tally.total}
+              <span class="muted" title="Picks where you took the suggestion">
+                ★ {tally.agreed}/{tally.total}
               </span>
             )}
             <button type="button" class="ghost small" onClick={restart}>
@@ -98,8 +122,7 @@ export function Practice({ set }: { set: SetData }) {
         </div>
         {tally.last && (
           <p class="note">
-            You took <strong>{tally.last.took}</strong> over the suggested <strong>{tally.last.suggested}</strong>. That's fine: the read
-            below now includes your choice.
+            You took <strong>{tally.last.took}</strong> over <strong>{tally.last.suggested}</strong>.
           </p>
         )}
         <ExplainBox explanation={explanation} onAsk={ask} />
@@ -121,12 +144,20 @@ type Stage =
 
 function DraftOver({ set, draft, tally, onRestart }: { set: SetData; draft: Draft; tally: Tally; onRestart: () => void }) {
   const picks = draft.seats[0].history.map((h) => h.pick);
-  const [cards, setCards] = useState<DeckList>(() => suggestedList(set, picks));
+  const [saved] = useState(() => {
+    const d = storage.deck();
+    return d && d.seed === draft.seed ? d : null;
+  });
+  const [cards, setCards] = useState<DeckList>(() => saved?.cards ?? suggestedList(set, picks));
+  const [name, setName] = useState(() => storage.name());
   const [stage, setStage] = useState<Stage>({ kind: 'build' });
+  const [lastTournament, setLastTournament] = useState(saved?.lastTournament);
+  useEffect(() => storage.setDeck({ seed: draft.seed, cards, lastTournament }), [cards, lastTournament]);
+  useEffect(() => storage.setName(name), [name]);
 
   const play = async () => {
     setStage({ kind: 'running', id: null, started: Date.now() });
-    const started = await startTournament({ set: set.code, seed: draft.seed, picks, deck: cards });
+    const started = await startTournament({ set: set.code, seed: draft.seed, picks, deck: cards, name: name.trim() || 'You' });
     if (started.status === 'failed') return setStage({ kind: 'error', message: started.error });
     const id = started.id;
     setStage({ kind: 'running', id, started: Date.now() });
@@ -136,6 +167,21 @@ function DraftOver({ set, draft, tally, onRestart }: { set: SetData; draft: Draf
       if (s.status === 'failed') return setStage({ kind: 'error', message: s.error });
       if (s.status === 'done') {
         const pod = loadPod((await fetch(s.result).then((r) => r.json())) as StoredPod);
+        const me = pod.players[pod.human ?? 0];
+        const mine = pod.rounds.flatMap((r) => r.games).filter((g) => g.a === me.seat || g.b === me.seat);
+        const wins = mine.filter((g) => g.winner === me.seat).length;
+        storage.addDeck({
+          id,
+          date: new Date().toISOString(),
+          seed: draft.seed,
+          name: me.name,
+          pair: me.pair,
+          archetype: me.archetype,
+          cards,
+          finish: finish(pod, me.seat),
+          record: `${wins}–${mine.length - wins}`,
+        });
+        setLastTournament(id);
         return setStage({ kind: 'done', id, pod });
       }
     }
@@ -148,9 +194,9 @@ function DraftOver({ set, draft, tally, onRestart }: { set: SetData; draft: Draf
         <div>
           <h2>{stage.kind === 'done' ? 'Your pod tournament' : 'Draft complete: build your deck'}</h2>
           <p class="muted">
-            You agreed with the advisor on {tally.agreed} of {tally.total} picks ({TOTAL_PICKS} total).{' '}
+            You took the suggestion {tally.agreed} of {TOTAL_PICKS} times.{' '}
             {stage.kind === 'build' &&
-              'The advisor built a 40-card deck from your picks. Swap cards and basics as you like, then send it into an 8-player bracket against the AI drafters at your table.'}
+              'Here is a 40-card build from your picks. Adjust it, then play an 8-player bracket against your table.'}
           </p>
         </div>
         <div class="tally">
@@ -169,7 +215,15 @@ function DraftOver({ set, draft, tally, onRestart }: { set: SetData; draft: Draf
           </button>
         </div>
       </div>
-      {stage.kind === 'build' && <DeckBuilder set={set} draft={draft} picks={picks} cards={cards} onChange={setCards} onPlay={play} />}
+      {stage.kind === 'build' && lastTournament && (
+        <p class="note">
+          You've played this draft before: <a href={`?mode=tournament&t=${lastTournament}`}>see that tournament</a>. Your decks are saved under
+          Tournaments.
+        </p>
+      )}
+      {stage.kind === 'build' && (
+        <DeckBuilder set={set} draft={draft} picks={picks} cards={cards} onChange={setCards} onPlay={play} name={name} onName={setName} />
+      )}
       {stage.kind === 'running' && <Running started={stage.started} />}
       {stage.kind === 'error' && (
         <div class="note error">
@@ -197,8 +251,8 @@ function Running({ started }: { started: number }) {
       <div>
         <h3>Forge is playing your bracket…</h3>
         <p class="muted">
-          Seven real games of Magic: four quarterfinals, two semifinals and the final, with Forge's AI piloting every deck. This usually takes
-          under a minute. {s}s
+          Seven real games of Magic: four quarterfinals, two semifinals and the final, with the improved Forge AI (Monte Carlo search) piloting every deck. This usually takes
+          two to three minutes. {s}s
         </p>
       </div>
     </section>
@@ -214,6 +268,8 @@ function DeckBuilder({
   cards,
   onChange,
   onPlay,
+  name,
+  onName,
 }: {
   set: SetData;
   draft: Draft;
@@ -221,11 +277,14 @@ function DeckBuilder({
   cards: DeckList;
   onChange: (c: DeckList) => void;
   onPlay: () => void;
+  name: string;
+  onName: (n: string) => void;
 }) {
+  const badName = name.trim() ? nameProblem(name) : null;
   const pool = poolCounts(set, picks);
   const problem = deckProblem(set, picks, cards);
   const size = deckSize(cards);
-  const { pair, rating } = rateDeck(set, cards);
+  const { pair } = rateDeck(set, cards);
   const add = (name: string, n: number) => {
     const next = { ...cards, [name]: Math.max(0, (cards[name] ?? 0) + n) };
     if (!next[name]) delete next[name];
@@ -244,7 +303,7 @@ function DeckBuilder({
       .map(([n, c]) => [n, c - (cards[n] ?? 0)] as [string, number])
       .filter(([, c]) => c > 0),
   );
-  const names = seatNames(draft.seed, draft.strategies);
+  const names = seatNames(draft.seed, draft.strategies, name.trim() || 'You');
   const row = (r: { name: string; n: number; card: Card }, action: '+' | '−') => (
     <li key={r.name}>
       <span class="count">{r.n}</span>
@@ -266,8 +325,7 @@ function DeckBuilder({
             Deck <span class={size < MIN_DECK || size > MAX_DECK ? 'bad-count' : 'muted'}>{size} cards</span>
           </h3>
           <span class="muted">
-            <ColorDots colors={pair} /> {PAIR_NAMES[pair]} · rating {rating >= 0 ? '+' : ''}
-            {rating}
+            <ColorDots colors={pair} /> {PAIR_NAMES[pair]}
           </span>
         </div>
         <ul class="decklist builder-list">{main.map((r) => row(r, '−'))}</ul>
@@ -291,11 +349,23 @@ function DeckBuilder({
           })}
         </ul>
         {problem && <p class="note error">{problem}</p>}
+        <label class="nickname">
+          <span>Your name in the tournament</span>
+          <input
+            type="text"
+            value={name}
+            maxLength={MAX_NAME}
+            placeholder="You"
+            onInput={(e) => onName((e.target as HTMLInputElement).value)}
+            aria-invalid={!!badName}
+          />
+        </label>
+        {badName && <p class="note error">{badName}</p>}
         <div class="builder-actions">
           <button type="button" class="ghost" onClick={() => onChange(suggestedList(set, picks))}>
             Reset to the suggestion
           </button>
-          <button type="button" class="primary" disabled={!!problem} onClick={onPlay}>
+          <button type="button" class="primary" disabled={!!problem || !!badName} onClick={onPlay}>
             Play the tournament
           </button>
         </div>
@@ -304,12 +374,10 @@ function DeckBuilder({
         <h3>
           Sideboard <span class="muted">{side.reduce((s, r) => s + r.n, 0)} cards</span>
         </h3>
-        <p class="hint">Points are each card's value in the deck's colors. Hover a name to see the card.</p>
         <ul class="decklist builder-list">{side.map((r) => row(r, '+'))}</ul>
       </section>
       <section class="panel">
         <h3>Your table</h3>
-        <p class="hint">Who you'll face. Seat 8 passed to you in packs 1 and 3, seat 2 in pack 2.</p>
         <ul class="rows">
           {draft.seats.map((s, seat) => {
             const p = mainPair(set, s.history);
@@ -317,7 +385,7 @@ function DeckBuilder({
               <li key={seat} class="table-row">
                 <span class="seed">{seat + 1}</span>
                 <span class="row-label">{names[seat]}</span>
-                <span class="muted">{STRATEGY_LABELS[draft.strategies[seat]]}</span>
+                <span class="muted">{seat === 0 ? '' : STRATEGY_LABELS[draft.strategies[seat]]}</span>
                 <ColorDots colors={p} />
                 <span class="muted">{PAIR_NAMES[p]}</span>
               </li>

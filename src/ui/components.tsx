@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { colorName, type Advice, type Candidate, type PickRecord } from '../advisor/advisor';
 import { COLORS, PAIR_NAMES, type Card, type Color, type SetData } from '../advisor/data';
@@ -65,20 +66,15 @@ export function CandidateTile({
     >
       <div class="tile-img">
         <CardImage card={card} />
-        <span class="rank" title={`Advisor's rank ${rank + 1} of this pack`}>{rank === 0 ? '★ Suggested' : rank + 1}</span>
+        {rank === 0 && <span class="rank">★ Suggested</span>}
         {c.wheelChance > 0.5 && <span class="badge badge-wheel">likely wheels</span>}
       </div>
       <div class="tile-meta">
         <div class="score-bar">
           <span style={{ width: `${Math.min(100, Math.max(4, c.score * 14))}%` }} />
         </div>
-        <div class="tile-line">
-          <span class="score">{c.score.toFixed(1)}</span>
-          <span class="muted">{pts(card.power)} raw</span>
-          {c.bestPair && <span class="pair-tag">{c.bestPair}</span>}
-        </div>
         <ul class="reasons">
-          {c.reasons.slice(0, rank === 0 ? 4 : 2).map((r) => (
+          {c.reasons.slice(0, rank === 0 ? 2 : 1).map((r) => (
             <li key={r}>{r}</li>
           ))}
         </ul>
@@ -127,15 +123,41 @@ function Bar({ value, max, tone }: { value: number; max: number; tone: string })
   );
 }
 
-export function ReadPanel({ advice }: { advice: Advice }) {
-  const maxCommit = Math.max(8, ...advice.colors.map((c) => c.commit));
+const isPhone = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 700px)').matches;
+
+/** A panel that starts folded on phones, open elsewhere. */
+export function Fold({ title, summary, children }: { title: string; summary?: ComponentChildren; children: ComponentChildren }) {
+  const [open] = useState(() => !isPhone());
   return (
-    <section class="panel">
-      <h3>Your read</h3>
-      <p class="hint">Where this draft is heading, from your pool and from what has been passed to you.</p>
-      <h4>Likely decks</h4>
+    <details class="panel fold" open={open}>
+      <summary>
+        <h3>{title}</h3>
+        {summary && <span class="fold-summary muted">{summary}</span>}
+      </summary>
+      {children}
+    </details>
+  );
+}
+
+export function ReadPanel({ advice }: { advice: Advice }) {
+  const top = advice.pairs.slice(0, 3);
+  const signals = advice.colors.filter((c) => c.open > 1 || c.open < -1);
+  const needs = [
+    ['creatures', advice.needs.creatures, 6],
+    ['removal', advice.needs.removal, 3],
+    ['two-drops', advice.needs.twoDrops, 3],
+  ].filter(([, v]) => (v as number) >= 0.5) as [string, number, number][];
+  return (
+    <Fold
+      title="Your read"
+      summary={
+        <>
+          <ColorDots colors={top[0].pair} /> {PAIR_NAMES[top[0].pair]} {Math.round(top[0].weight * 100)}%
+        </>
+      }
+    >
       <ul class="rows">
-        {advice.pairs.slice(0, 4).map((p) => (
+        {top.map((p) => (
           <li key={p.pair} class="row">
             <ColorDots colors={p.pair} />
             <span class="row-label">{PAIR_NAMES[p.pair]}</span>
@@ -144,37 +166,32 @@ export function ReadPanel({ advice }: { advice: Advice }) {
           </li>
         ))}
       </ul>
-      <h4>Colors</h4>
-      <ul class="rows">
-        {advice.colors.map((c) => (
-          <li key={c.color} class="row row-color" title={c.evidence.map((e) => evidenceText(e)).join('\n')}>
-            <Pip symbol={c.color} />
-            <span class="row-label">{colorName(c.color)}</span>
-            <Bar value={c.commit} max={maxCommit} tone="commit" />
-            <span class={`signal ${c.open > 1 ? 'open' : c.open < -1 ? 'cut' : ''}`}>
-              {c.open > 1 ? 'open' : c.open < -1 ? 'cut' : '—'}
+      {signals.length > 0 && (
+        <p class="signals">
+          {signals.map((c) => (
+            <span key={c.color} class={`signal-chip ${c.open > 1 ? 'open' : 'cut'}`} title={c.evidence.map((e) => evidenceText(e)).join('\n')}>
+              <Pip symbol={c.color} /> {colorName(c.color)} {c.open > 1 ? 'open' : 'cut'}
             </span>
-          </li>
-        ))}
-      </ul>
+          ))}
+        </p>
+      )}
       <Evidence advice={advice} />
-      <h4>Deck needs</h4>
-      <ul class="needs">
-        <Need label="Creatures" value={advice.needs.creatures} max={6} />
-        <Need label="Removal" value={advice.needs.removal} max={3} />
-        <Need label="Two-drops" value={advice.needs.twoDrops} max={3} />
-      </ul>
-    </section>
-  );
-}
-
-function Need({ label, value, max }: { label: string; value: number; max: number }) {
-  const state = value < 0.5 ? 'on track' : value < max / 2 ? 'a little short' : 'short';
-  return (
-    <li class={`need need-${state.replace(/ /g, '-')}`}>
-      <span>{label}</span>
-      <span>{state}</span>
-    </li>
+      <p class="needs-line">
+        {needs.length === 0 ? (
+          <span class="need-on-track">Deck on track</span>
+        ) : (
+          <>
+            Needs:{' '}
+            {needs.map(([label, v, max], i) => (
+              <span key={label} class={v < max / 2 ? 'need-a-little-short' : 'need-short'}>
+                {i ? ', ' : ''}
+                {label}
+              </span>
+            ))}
+          </>
+        )}
+      </p>
+    </Fold>
   );
 }
 
@@ -189,8 +206,8 @@ function Evidence({ advice }: { advice: Advice }) {
     .flatMap((c) => c.evidence.filter((e) => e.kind !== 'taken').map((e) => ({ ...e, color: c.color })))
     .sort((a, b) => b.points - a.points)
     .filter((e, i, all) => all.findIndex((x) => x.card.id === e.card.id) === i)
-    .slice(0, 4);
-  if (items.length === 0) return <p class="hint">No signals yet. They come from strong cards reaching you later than usual, and from what wheels.</p>;
+    .slice(0, 3);
+  if (items.length === 0) return null;
   return (
     <ul class="evidence">
       {items.map((e) => (
@@ -213,10 +230,7 @@ export function PoolPanel({ set, history }: { set: SetData; history: PickRecord[
     ['Colorless', pool.filter((c) => c.colorList.length === 0)],
   ];
   return (
-    <section class="panel">
-      <h3>
-        Your pool <span class="muted">{pool.length}</span>
-      </h3>
+    <Fold title="Your pool" summary={`${pool.length} cards`}>
       <div class="curve" aria-label="Mana curve">
         {curve.map((n, i) => (
           <div key={i} class="curve-col">
@@ -236,15 +250,17 @@ export function PoolPanel({ set, history }: { set: SetData; history: PickRecord[
               {[...cards]
                 .sort((a, b) => a.cmc - b.cmc || b.power - a.power)
                 .map((c, i) => (
-                  <li key={`${c.id}-${i}`} title={`${c.type}\n${c.text}`}>
-                    <span class="pool-name">{c.name}</span>
+                  <li key={`${c.id}-${i}`}>
+                    <span class="pool-name card-ref" data-card={c.name}>
+                      {c.name}
+                    </span>
                     <ManaCost cost={c.cost} />
                   </li>
                 ))}
             </ul>
           </div>
         ))}
-    </section>
+    </Fold>
   );
 }
 
@@ -252,8 +268,8 @@ export function ExplainBox({ explanation, onAsk }: { explanation: Explanation | 
   return (
     <div class="explain">
       {explanation === null && (
-        <button type="button" class="ghost" onClick={onAsk}>
-          Why this pick? <span class="muted">Ask Claude</span>
+        <button type="button" class="ghost small" onClick={onAsk}>
+          Why this pick?
         </button>
       )}
       {explanation?.state === 'loading' && <p class="muted">Claude is reading the position…</p>}

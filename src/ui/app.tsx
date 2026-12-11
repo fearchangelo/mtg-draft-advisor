@@ -46,16 +46,18 @@ export function App() {
         </div>
         <nav>
           <button type="button" class={mode === 'practice' ? 'active' : ''} onClick={() => go('practice')}>
-            Practice draft
+            <span class="hide-phone">Practice </span>
+            <span class="cap-phone">draft</span>
           </button>
           <button type="button" class={mode === 'live' ? 'active' : ''} onClick={() => go('live')}>
-            Live helper
+            Live<span class="hide-phone"> helper</span>
           </button>
           <button type="button" class={mode === 'tournament' ? 'active' : ''} onClick={() => go('tournament')}>
-            AI pods
+            Tournaments
           </button>
           <button type="button" class={mode === 'about' ? 'active' : ''} onClick={() => go('about')}>
-            How it works
+            <span class="hide-phone">How it works</span>
+            <span class="show-phone">About</span>
           </button>
         </nav>
       </header>

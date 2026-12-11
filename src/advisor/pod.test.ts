@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { advise } from './advisor';
 import { loadSet, type RawSet } from './data';
 import { isOver, newDraft, step } from './draft';
-import { deckProblem, deckSize, HUMAN_POD, replayDraft, seatNames, setupPod, suggestedList } from './pod';
+import { deckProblem, deckSize, HUMAN_POD, nameProblem, replayDraft, seatNames, setupPod, suggestedList } from './pod';
 import { transcript } from './transcript';
 
 const set = loadSet(JSON.parse(readFileSync('public/data/TRK.json', 'utf8')) as RawSet);
@@ -54,7 +54,33 @@ describe('pod', () => {
   });
 });
 
+describe('nickname', () => {
+  it('accepts ordinary names and rejects odd or taken ones', () => {
+    expect(nameProblem('Felipe A.')).toBeNull();
+    expect(nameProblem("O'Brien-2")).toBeNull();
+    expect(nameProblem('')).toMatch(/Enter/);
+    expect(nameProblem('x'.repeat(21))).toMatch(/20/);
+    expect(nameProblem('<script>')).toMatch(/only/);
+    expect(nameProblem('lucasg1ggs')).toMatch(/AI drafters/);
+  });
+
+  it('takes the human seat', () => {
+    expect(seatNames(4242, HUMAN_POD, 'Picard')[0]).toBe('Picard');
+  });
+});
+
 describe('transcript', () => {
+  it('attaches each turn its hands', () => {
+    const t = transcript(['Turn: Turn 1 (a)', 'Turn: Turn 1 (b)'], { a: 'A1', b: 'B1' }, [
+      { turn: 1, a: ['Plains'], b: ['Island', 'Spock'] },
+      { turn: 2, a: [], b: ['Island'] },
+    ]);
+    expect(t.turns.map((x) => x.hands)).toEqual([
+      { a: ['Plains'], b: ['Island', 'Spock'] },
+      { a: [], b: ['Island'] },
+    ]);
+  });
+
   it('names players but leaves the article "a" alone', () => {
     const t = transcript(
       [

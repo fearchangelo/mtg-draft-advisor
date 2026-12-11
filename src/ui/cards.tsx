@@ -8,25 +8,42 @@ import type { SetData } from '../advisor/data';
  */
 export function CardPreview({ set }: { set: SetData }) {
   const [shown, setShown] = useState<{ img: string; name: string; x: number; y: number } | null>(null);
+  const [tapped, setTapped] = useState<{ img: string; name: string } | null>(null);
   useEffect(() => {
-    const over = (e: MouseEvent) => {
-      const el = (e.target as Element | null)?.closest?.('[data-card]');
-      const name = el?.getAttribute('data-card');
+    const touch = window.matchMedia('(hover: none)');
+    const cardAt = (target: EventTarget | null) => {
+      const name = (target as Element | null)?.closest?.('[data-card]')?.getAttribute('data-card');
       const card = name ? set.byName.get(name) : undefined;
-      if (!card?.img) {
-        setShown(null);
-        return;
-      }
-      setShown({ img: card.img, name: card.name, x: e.clientX, y: e.clientY });
+      return card?.img ? card : undefined;
+    };
+    const move = (e: MouseEvent) => {
+      if (touch.matches) return;
+      const card = cardAt(e.target);
+      setShown(card ? { img: card.img, name: card.name, x: e.clientX, y: e.clientY } : null);
+    };
+    // Phones can't hover: a tap on a card name shows the card until the next tap.
+    const click = (e: MouseEvent) => {
+      if (!touch.matches) return;
+      const card = cardAt(e.target);
+      setTapped(card ? { img: card.img, name: card.name } : null);
     };
     const leave = () => setShown(null);
-    document.addEventListener('mousemove', over);
+    document.addEventListener('mousemove', move);
+    document.addEventListener('click', click, true);
     document.addEventListener('scroll', leave, true);
     return () => {
-      document.removeEventListener('mousemove', over);
+      document.removeEventListener('mousemove', move);
+      document.removeEventListener('click', click, true);
       document.removeEventListener('scroll', leave, true);
     };
   }, [set]);
+  if (tapped) {
+    return (
+      <div class="card-overlay" onClick={() => setTapped(null)}>
+        <img src={tapped.img} alt={tapped.name} />
+      </div>
+    );
+  }
   if (!shown) return null;
   const w = 250;
   const h = 349;

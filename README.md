@@ -54,19 +54,18 @@ Weights were tuned on the other half of the held-out drafts. Details and caveats
 
 When a practice draft ends, the advisor builds a 40-card deck from your picks. You can swap cards and basics, then submit it. Your
 deck and the seven AI drafters' decks are seeded into an 8-player single-elimination bracket by estimated strength. Forge
-(the [mimimagic](https://github.com/fearchangelo/mimimagic) fork) plays the seven games, with Forge's AI piloting every deck, so the
+(the [mimimagic](https://github.com/fearchangelo/mimimagic) fork) plays the seven games, with the fork's improved AI piloting every deck (its flat Monte Carlo search with arc-mtg-ai's block
+search, at standard strength), so the
 deck is the only difference. The page shows how you did, every result, a turn-by-turn replay of each game with life totals, and all
 eight decklists. Hovering a card name shows the card.
 
 - The client sends only the draft seed, its 42 picks and the deck. The server replays the draft to check every pick and rebuilds
   the AI decks itself, so nobody can submit cards they didn't draft.
-- `forge.arc.PodRunner` (`sim/`) plays the whole bracket in one JVM, on a Java 21 Lambda (3 GB, about a minute per tournament,
-  about $0.0025). A Node worker invoked asynchronously calls it and stores Forge's raw logs in S3. The page turns them into
+- `forge.arc.PodRunner` (`sim/`) plays the whole bracket in one JVM, on a Java 21 Lambda (3 GB, two to three minutes per tournament,
+  about $0.005). A Node worker invoked asynchronously calls it and stores Forge's raw logs in S3. The page turns them into
   transcripts, so formatting fixes reach old results. The same inputs always give the same games, so results are cached by input
   and can be shared with a permalink.
-- Caps: 8 tournaments per visitor per day, 40 for the whole site.
-- The AI drafters are named after the top 16 of an MTGO Standard Challenge (11 December 2026). The drafting and the play are this
-  project's AI and Forge's.
+- Caps: 8 tournaments per visitor per day, 20 for the whole site (at most about $6 a month).
 - The "AI pods" tab shows all-AI pods, two drafters of each strategy, made with `sim/build.sh` and `npx tsx scripts/pod.ts <seed>...`.
 
 ## Architecture

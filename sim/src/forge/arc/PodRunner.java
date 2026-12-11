@@ -4,7 +4,25 @@ import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.common.eventbus.Subscribe;
 import forge.GuiDesktop;
+import forge.ai.LobbyPlayerAi;
+import forge.deck.Deck;
+import forge.deck.DeckSection;
+import forge.game.Game;
+import forge.game.GameLogEntry;
+import forge.game.GameLogEntryType;
+import forge.game.GameRules;
+import forge.game.GameType;
+import forge.game.Match;
+import forge.game.card.Card;
+import forge.game.event.GameEventTurnPhase;
+import forge.game.phase.PhaseType;
+import forge.game.player.Player;
+import forge.game.player.RegisteredPlayer;
+import forge.game.zone.ZoneType;
+import forge.util.MyRandom;
+import forge.view.TimeLimitedCodeBlock;
 import forge.gui.GuiBase;
 import forge.localinstance.properties.ForgePreferences.FPref;
 import forge.model.FModel;
@@ -16,14 +34,20 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Plays a pod's single-elimination bracket in Forge: 4 quarterfinals, 2 semifinals and a final, one game each, Forge's
- * AI on both sides. Lives in {@code forge.arc} to reuse the mimimagic fork's {@link SelfPlay}.
+ * AI on both sides. Lives in {@code forge.arc}, next to the mimimagic fork's own self-play bridge.
  *
  * <p>Input: {@code {seed, set, players: [{name, cards: {name: count}}], quarterfinals: [[i, j] x4]}}. Output:
- * {@code {rounds: [{name, games: [{a, b, winner, log}]}], champion}}, where a, b and winner are player indexes and the
- * log is Forge's game log, with the two players called "a" and "b".
+ * {@code {rounds: [{name, games: [{a, b, winner, log, hands}]}], champion}}, where a, b and winner are player indexes,
+ * the log is Forge's game log with the two players called "a" and "b", and hands holds both players' hands at the start
+ * of each turn's first main phase (after the draw): {@code [{turn, a: [names], b: [names]}]}.
  *
  * <p>Run locally with {@code java -cp classes:forge.jar forge.arc.PodRunner <assets dir> <in.json> <out.json>}, or on
  * AWS Lambda with the handler {@code forge.arc.PodRunner::handle}, with {@code res/} next to the classes.
@@ -105,7 +129,8 @@ public final class PodRunner {
             g.add("a", players.get(a));
             g.add("b", players.get(b));
             final long t = System.currentTimeMillis();
-            result = SelfPlay.play(g);
+            result = playOne(g);
+            System.err.println(label + " search decisions so far: " + forge.ai.simulation.FlatMonteCarloStats.getDecisionPoints(0));
             System.err.println(label + " attempt " + (attempt + 1) + ": " + (result.has("winner") ? result.get("winner") : "no winner")
                     + " in " + (System.currentTimeMillis() - t) + " ms");
             if (result.has("winner")) {
@@ -120,6 +145,82 @@ public final class PodRunner {
         out.addProperty("winner", "a".equals(w) ? a : b);
         out.addProperty("decided", result.has("winner"));
         out.add("log", result.get("log"));
+        out.add("hands", result.get("hands"));
+        return out;
+    }
+
+    /** Records both hands when a turn reaches its first main phase, i.e. after the draw. */
+    public static final class HandWatcher {
+        private final Game game;
+        final JsonArray hands = new JsonArray();
+
+        HandWatcher(final Game game) {
+            this.game = game;
+        }
+
+        @Subscribe
+        public void onPhase(final GameEventTurnPhase e) {
+            if (e.phase() != PhaseType.MAIN1) {
+                return;
+            }
+            final JsonObject h = new JsonObject();
+            h.addProperty("turn", game.getPhaseHandler().getTurn());
+            for (final Player p : game.getPlayers()) {
+                final JsonArray cards = new JsonArray();
+                for (final Card c : p.getCardsIn(ZoneType.Hand)) {
+                    cards.add(c.getName());
+                }
+                h.add(p.getName(), cards);
+            }
+            hands.add(h);
+        }
+    }
+
+    /** One game between seats "a" and "b", Forge AI on both sides: SelfPlay's setup plus a hand watcher. */
+    static JsonObject playOne(final JsonObject in) {
+        final JsonObject out = new JsonObject();
+        MyRandom.setRandom(new Random(in.get("seed").getAsLong()));
+        final List<RegisteredPlayer> players = new ArrayList<>();
+        for (final String seat : List.of("a", "b")) {
+            final JsonObject d = in.getAsJsonObject(seat);
+            final Deck deck = new Deck(d.get("name").getAsString());
+            for (final Map.Entry<String, JsonElement> e : d.getAsJsonObject("cards").entrySet()) {
+                deck.getOrCreate(DeckSection.Main).add(e.getKey(), in.get("set").getAsString(), e.getValue().getAsInt());
+            }
+            players.add(new RegisteredPlayer(deck).setPlayer(new LobbyPlayerAi(seat, null)));
+        }
+        final GameRules rules = new GameRules(GameType.Draft);
+        rules.setGamesPerMatch(1);
+        final Match match = new Match(rules, players, "draft advisor pod");
+        final Game game = match.createGame();
+        game.setNoGUIUser();
+        // The mimimagic fork's flat Monte Carlo search (with arc-mtg-ai's block search), as Forge's own matches enable it
+        // through the MATCH_AI_FLAT_MONTE_CARLO preference. Matches built directly, like this one, have it off.
+        // Default like Forge desktop (HostedMatch): the search on, at maximum strength. FLAT_MC=on|lite|off: standard
+        // strength, the phone settings, or no search.
+        final String mc = System.getenv().getOrDefault("FLAT_MC", "max");
+        game.AI_FLAT_MONTE_CARLO = !"off".equals(mc);
+        game.AI_FLAT_MONTE_CARLO_MAX = "max".equals(mc);
+        game.AI_FLAT_MONTE_CARLO_LITE = "lite".equals(mc);
+        game.AI_TIMEOUT = FModel.getPreferences().getPrefInt(forge.localinstance.properties.ForgePreferences.FPref.MATCH_AI_TIMEOUT);
+        final HandWatcher watcher = new HandWatcher(game);
+        game.subscribeToEvents(watcher);
+        try {
+            TimeLimitedCodeBlock.runWithTimeout(() -> match.startGame(game), 180, TimeUnit.SECONDS);
+        } catch (final Exception e) {
+            out.addProperty("error", e.toString());
+        }
+        if (game.getOutcome() != null && !game.getOutcome().isDraw() && game.getOutcome().getWinningLobbyPlayer() != null) {
+            out.addProperty("winner", game.getOutcome().getWinningLobbyPlayer().getName());
+        }
+        final JsonArray log = new JsonArray();
+        for (final GameLogEntry e : game.getGameLog().getAllEntries()) {
+            if (e.type() != GameLogEntryType.PHASE) {
+                log.add(e.type().getCaption() + ": " + e.message());
+            }
+        }
+        out.add("log", log);
+        out.add("hands", watcher.hands);
         return out;
     }
 

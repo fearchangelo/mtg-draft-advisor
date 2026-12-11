@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { SetData } from '../advisor/data';
-import { isBasic, MTGO_SOURCE, type PodPlayer } from '../advisor/pod';
+import { isBasic, type PodPlayer } from '../advisor/pod';
 import { loadPod, type PlayedGame, type PodResult, type StoredPod } from '../advisor/transcript';
 import { CardName, CardText } from './cards';
 import { ColorDots, ManaCost } from './components';
+import { deckText, storage, type SavedTournament } from './storage';
 
 interface PodSummary {
   seed: number;
@@ -63,14 +64,11 @@ export function Tournament({ set }: { set: SetData }) {
   if (index.length === 0) return <p class="empty">No simulated pods yet.</p>;
   return (
     <div class="tourney">
+      <YourDecks />
       <div class="pick-header">
         <div>
           <h2>AI pods</h2>
-          <p class="muted">
-            Eight AI drafters, two of each kind, draft the same packs and build decks, then play a single-elimination bracket. Every game is a
-            real game of Magic, played in Forge with the same AI on both sides, so the deck is the only difference. Draft one yourself in{' '}
-            <a href="./">Practice draft</a> to take a seat.
-          </p>
+          <p class="muted">Eight AI drafters, two of each style, draft the same packs and play a bracket in Forge.</p>
         </div>
         <label class="pod-select">
           <span class="muted">Pod</span>
@@ -89,6 +87,61 @@ export function Tournament({ set }: { set: SetData }) {
   );
 }
 
+/** Decks you played, saved in this browser. */
+function YourDecks() {
+  const [decks, setDecks] = useState<SavedTournament[]>(() => storage.decks());
+  const [copied, setCopied] = useState<string | null>(null);
+  if (!decks.length) return null;
+  const copy = async (d: SavedTournament) => {
+    try {
+      await navigator.clipboard.writeText(deckText(d.cards));
+      setCopied(d.id);
+      setTimeout(() => setCopied(null), 1500);
+    } catch {
+      setCopied(null);
+    }
+  };
+  return (
+    <section class="panel your-decks">
+      <h3>Your decks</h3>
+      <p class="hint">Decks you took into a tournament, saved in this browser. Results stay viewable for 90 days.</p>
+      <ul class="saved-decks">
+        {decks.map((d) => (
+          <li key={d.id}>
+            <span class="muted">{new Date(d.date).toLocaleDateString()}</span>
+            <span>
+              <ColorDots colors={d.pair} /> <strong>{d.archetype}</strong> <span class="muted">as {d.name}</span>
+            </span>
+            <span class={d.finish === 'Champion' ? 'good' : 'muted'}>
+              {d.finish === 'Champion' ? '🏆 ' : ''}
+              {d.finish} · {d.record}
+            </span>
+            <span class="saved-actions">
+              <a class="ghost small button-link" href={`?mode=tournament&t=${d.id}`}>
+                View
+              </a>
+              <button type="button" class="ghost small" onClick={() => copy(d)}>
+                {copied === d.id ? 'Copied' : 'Copy list'}
+              </button>
+              <button
+                type="button"
+                class="ghost small"
+                title="Remove from this list"
+                onClick={() => {
+                  storage.removeDeck(d.id);
+                  setDecks(storage.decks());
+                }}
+              >
+                ✕
+              </button>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function StrategyTally({ index }: { index: PodSummary[] }) {
   const counts = new Map<string, number>();
   for (const p of index) counts.set(p.strategy, (counts.get(p.strategy) ?? 0) + 1);
@@ -99,7 +152,7 @@ function StrategyTally({ index }: { index: PodSummary[] }) {
         .sort((a, b) => b[1] - a[1])
         .map(([s, n]) => `${STRATEGY_NAMES[s] ?? s} ${n}`)
         .join(' · ')}
-      . Seven single games per pod is a small sample: treat it as a show, not a benchmark.
+      .
     </p>
   );
 }
@@ -134,7 +187,6 @@ export function PodView({ set, pod }: { set: SetData; pod: PodResult }) {
 
       <section class="panel results">
         <h3>All results</h3>
-        <p class="hint">One game per match. Open a match to replay it turn by turn.</p>
         {games.map(({ round, game }) => {
           const w = pod.players[game.winner];
           const l = pod.players[game.winner === game.a ? game.b : game.a];
@@ -161,10 +213,6 @@ export function PodView({ set, pod }: { set: SetData; pod: PodResult }) {
 
       <section class="panel">
         <h3>Players and decklists</h3>
-        <p class="hint">
-          Seeded by the advisor's estimate of deck strength. AI drafters are named after the {MTGO_SOURCE}; the drafting and the play are
-          this project's AI and Forge's.
-        </p>
         <div class="decks-grid">
           {pod.seeds.map((s, rank) => (
             <PlayerDeck key={s} set={set} pod={pod} player={pod.players[s]} rank={rank + 1} />
@@ -237,7 +285,7 @@ function Bracket({ pod, selected, onSelect }: { pod: PodResult; selected: string
           <div class="bracket-games">
             {round.games.map((g) => (
               <button type="button" key={g.id} class={`match ${selected === g.id ? 'active' : ''}`} onClick={() => onSelect(g.id)}>
-                {[g.a, g.b].map((s) => {
+                {(pod.human === g.b ? [g.b, g.a] : [g.a, g.b]).map((s) => {
                   const p = pod.players[s];
                   return (
                     <span key={s} class={`match-row ${g.winner === s ? 'won' : 'lost'} ${p.human ? 'you' : ''}`}>
@@ -285,8 +333,7 @@ function PlayerDeck({ set, pod, player, rank }: { set: SetData; pod: PodResult; 
         <div>
           <strong>{player.name}</strong>
           <small class="muted">
-            {STRATEGY_NAMES[player.strategy]} · <ColorDots colors={player.pair} /> {player.archetype} · rating {player.rating >= 0 ? '+' : ''}
-            {player.rating}
+            {STRATEGY_NAMES[player.strategy]} · <ColorDots colors={player.pair} /> {player.archetype}
           </small>
         </div>
         <span class="result">{finish(pod, player.seat)}</span>
@@ -318,9 +365,14 @@ const KIND_LABEL: Record<string, string> = {
   mulligan: 'Mulligan',
 };
 
+type Side = 'a' | 'b';
+
 function GameView({ set, pod, game, round }: { set: SetData; pod: PodResult; game: PlayedGame; round: string }) {
-  const a = pod.players[game.a];
-  const b = pod.players[game.b];
+  // In your matches you are always on the left, whichever side Forge had you on.
+  const [L, R]: [Side, Side] = pod.human !== undefined && game.b === pod.human ? ['b', 'a'] : ['a', 'b'];
+  const left = pod.players[game[L]];
+  const right = pod.players[game[R]];
+  const [showHands, setShowHands] = useState(true);
   const [upTo, setUpTo] = useState(game.turns.length);
   const finished = upTo >= game.turns.length;
   const shown = game.turns.slice(0, upTo);
@@ -338,30 +390,35 @@ function GameView({ set, pod, game, round }: { set: SetData; pod: PodResult; gam
           {ROUND_SHORT[round] ?? round} · {game.onPlay} on the play · {game.turns.length} turns · {pod.players[game.winner].name} wins
         </p>
         <div class="scoreboard">
-          <span class={game.winner === game.a && finished ? 'won' : ''}>
-            <ColorDots colors={a.pair} /> {a.name} {Math.max(life.a, 0)}
+          <span class={game.winner === left.seat && finished ? 'won' : ''}>
+            <ColorDots colors={left.pair} /> {left.name} {Math.max(life[L], 0)}
           </span>
           <span class="muted">life</span>
-          <span class={game.winner === game.b && finished ? 'won' : ''}>
-            {Math.max(life.b, 0)} {b.name} <ColorDots colors={b.pair} />
+          <span class={game.winner === right.seat && finished ? 'won' : ''}>
+            {Math.max(life[R], 0)} {right.name} <ColorDots colors={right.pair} />
           </span>
         </div>
       </div>
       <svg class="life-chart" viewBox={`0 0 ${chart.w} ${chart.h}`} preserveAspectRatio="none" aria-label="Life totals by turn">
-        <path d={chart.a} class="line-a" />
-        <path d={chart.b} class="line-b" />
+        <path d={chart[L]} class="line-a" />
+        <path d={chart[R]} class="line-b" />
         <line x1={chart.x(upTo)} x2={chart.x(upTo)} y1="0" y2={chart.h} class="cursor" />
       </svg>
       <div class="legend">
-        <span class="key-a">{a.name}</span>
-        <span class="key-b">{b.name}</span>
+        <span class="key-a">{left.name}</span>
+        <span class="key-b">{right.name}</span>
+        {game.turns.some((t) => t.hands) && (
+          <label class="hands-toggle">
+            <input type="checkbox" checked={showHands} onChange={() => setShowHands((v) => !v)} /> Show hands
+          </label>
+        )}
       </div>
       <div class="stepper">
         <button type="button" class="ghost small" onClick={() => setUpTo(1)}>
-          ⏮ Start
+          ⏮<span class="hide-phone"> Start</span>
         </button>
         <button type="button" class="ghost small" onClick={() => setUpTo((t) => Math.max(1, t - 1))}>
-          ◀ Turn
+          ◀<span class="hide-phone"> Turn</span>
         </button>
         <input
           type="range"
@@ -371,10 +428,10 @@ function GameView({ set, pod, game, round }: { set: SetData; pod: PodResult; gam
           onInput={(e) => setUpTo(Number((e.target as HTMLInputElement).value))}
         />
         <button type="button" class="ghost small" onClick={() => setUpTo((t) => Math.min(game.turns.length, t + 1))}>
-          Turn ▶
+          <span class="hide-phone">Turn </span>▶
         </button>
         <button type="button" class="ghost small" onClick={() => setUpTo(game.turns.length)}>
-          End ⏭
+          <span class="hide-phone">End </span>⏭
         </button>
       </div>
       <ol class="transcript" ref={list}>
@@ -384,13 +441,35 @@ function GameView({ set, pod, game, round }: { set: SetData; pod: PodResult; gam
           </li>
         ))}
         {shown.map((t) => (
-          <li key={t.turn} class={`turn ${t.player === a.name ? 'side-a' : 'side-b'}`}>
+          <li key={t.turn} class={`turn ${t.player === left.name ? 'side-a' : 'side-b'}`}>
             <div class="turn-head">
               <strong>Turn {t.round}</strong> <span>{t.player}</span>
-              <span class="muted turn-life">
-                {Math.max(t.life.a, 0)} – {Math.max(t.life.b, 0)}
+              <span class="muted turn-life" title={`${left.name} – ${right.name}`}>
+                {Math.max(t.life[L], 0)} – {Math.max(t.life[R], 0)}
               </span>
             </div>
+            {showHands && t.hands && (
+              <div class="hands">
+                {([L, R] as Side[]).map((side) => (
+                  <div key={side} class={`hand ${side === L ? 'hand-a' : 'hand-b'}`}>
+                    <span class="hand-who">
+                      {pod.players[game[side]].name} <span class="muted">({t.hands![side].length})</span>
+                    </span>
+                    <span class="hand-cards">
+                      {t.hands![side].length === 0 ? (
+                        <span class="muted">empty</span>
+                      ) : (
+                        t.hands![side].map((c, i) => (
+                          <CardName key={i} name={c}>
+                            <span class="hand-card">{c}</span>
+                          </CardName>
+                        ))
+                      )}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
             {t.events.length === 0 ? (
               <p class="muted event">No plays.</p>
             ) : (

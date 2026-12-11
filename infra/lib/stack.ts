@@ -75,7 +75,8 @@ export class DraftAdvisorStack extends Stack {
       code: Code.fromAsset(path.join(ROOT, 'sim', 'build', 'lambda')),
       memorySize: 3008,
       timeout: Duration.minutes(14),
-      environment: { JAVA_TOOL_OPTIONS: '-Djava.awt.headless=true -Duser.home=/tmp' },
+      // The fork's Monte Carlo search at standard strength: desktop's maximum took 7.5 minutes a bracket here.
+      environment: { JAVA_TOOL_OPTIONS: '-Djava.awt.headless=true -Duser.home=/tmp', FLAT_MC: 'on' },
       retryAttempts: 0,
       logGroup: new LogGroup(this, 'ForgeRunnerLogs', { retention: RetentionDays.ONE_WEEK, removalPolicy: RemovalPolicy.DESTROY }),
     });
@@ -113,7 +114,7 @@ export class DraftAdvisorStack extends Stack {
         DAILY_CAP: '300',
         VISITOR_CAP: '30',
         WORKER_FUNCTION: worker.functionName,
-        TOURNEY_DAILY_CAP: '40',
+        TOURNEY_DAILY_CAP: '20',
         TOURNEY_VISITOR_CAP: '8',
       },
       logGroup: new LogGroup(this, 'ExplainHandlerLogs', {

@@ -7,10 +7,7 @@ import { PICKS_PER_PACK, TOTAL_PICKS } from './advisor';
 import { COLORS, fits, PAIR_NAMES, PAIRS, type Card, type Color, type Pair, type SetData } from './data';
 import { buildDeck, isOver, newDraft, SEATS, seededRng, step, STRATEGY_LABELS, type Draft, type Strategy } from './draft';
 
-/**
- * The AI drafters are named after the top 16 of an MTGO Standard Challenge (Standard Challenge 32, 11 December 2026,
- * mtgo.com/decklists). The names are a nod to real players; the drafting is this project's AI.
- */
+/** The AI drafters' names: top finishers of recent MTGO Challenges and Leagues (mtgo.com/decklists, December 2026). */
 export const MTGO_PLAYERS = [
   'LucasG1ggs',
   'moreno13',
@@ -24,12 +21,97 @@ export const MTGO_PLAYERS = [
   'Skeptic2304',
   'lvdaslvdas',
   'TheTaxCollector',
-  'sidisi',
-  'manohito',
-  'MrTreeCat',
+  'rosici0700',
+  'tim96',
+  'Arianne',
+  'bomberboss',
+  'renatoaraujo',
+  'Univerce',
+  'NAP_DARKMAGE_MJM',
+  'MyrRetriever',
+  'LuffyDoChapeuDePalha',
+  'Shiib',
+  'TheJunkDog',
+  'Ixidor29',
+  'Miaycle',
+  'eresopacaso',
+  'Clans1',
+  'Kampo',
+  'LeeMajorsJedi',
+  'vini_torres',
+  'kuldothared',
+  'Matts',
+  'hellisreal',
+  'Fransadness',
+  'sokos13',
+  'MeninoNey',
+  'HolaChico',
+  'maximusdee',
+  'Mistakenn',
+  'musasabi',
+  '_Shikamaru_',
+  'Craig_Long123',
+  'hugofreitas1',
+  'fireflymylove',
+  'crazythursday',
+  'morris',
+  '_Stream',
+  'Malpyrocky',
   'Keeney',
+  'lilianna1989',
+  'MystikHawk',
+  'lmly',
+  'SpottyDog',
+  'Denisevich',
+  'HouseOfManaMTG',
+  'BERNASTORRES',
+  'SoulStrong',
+  'ShadowTitan1',
+  'AvianScrolls',
+  'MAFS',
+  'Dalinar765',
+  'groot02',
+  'JunyuanZ',
+  'acz',
+  'PaulPatrick',
+  'GothMuse',
+  'preve94',
+  'aru_int',
+  'sfitz',
+  'k2slice',
+  'CliffBoyardee',
+  'BranniganLaw',
+  'Rvng',
+  'affen_burn23',
+  'Sarlanga',
+  'klien7',
+  'nahuel10',
+  'bcs8995',
+  'hermanomlg',
+  'Craigpuncher',
+  'ziofrancone',
+  'Selfeisek',
+  'Omegauo',
+  'Jumba',
+  'Rarian',
+  'mehanske',
+  'DJK3V1N',
+  'ARAPAKO',
+  'PinoIo_Cosmico',
+  'IAB_MaGiC',
+  'Lamela',
+  'fallenangel02',
+  'Tweedel',
+  'indianpancake',
+  'rerere',
+  'MyPotatoes',
+  'MrTreeCat',
+  'Grogore',
+  'bubblywubblytubbler',
+  'oosunq',
+  'unagieel',
+  'Cake363',
 ];
-export const MTGO_SOURCE = 'MTGO Standard Challenge 32 (11 December 2026) top 16';
 
 /** You and seven AI drafters: two contextual advisors, two pick-order drafters, one win-rate drafter, two bots. */
 export const HUMAN_POD: Strategy[] = ['human', 'advisor', 'bot', 'pick-order', 'bot', 'win-rate', 'advisor', 'bot'];
@@ -69,8 +151,20 @@ export interface PodSetup {
   quarterfinals: [number, number][];
 }
 
-/** Seat names for a pod: "You" for the human, MTGO players for the rest, picked by the seed. */
-export function seatNames(seed: number, strategies: Strategy[]): string[] {
+export const MAX_NAME = 20;
+
+/** Null when a nickname is fine: 1 to 20 letters, digits, spaces and _ . - ', not an AI drafter's name. */
+export function nameProblem(name: string): string | null {
+  const n = name.trim();
+  if (!n) return 'Enter a name.';
+  if (n.length > MAX_NAME) return `Keep it to ${MAX_NAME} characters.`;
+  if (!/^[\p{L}\p{N}][\p{L}\p{N} _.'-]*$/u.test(n)) return "Letters, digits, spaces and _ . - ' only.";
+  if (MTGO_PLAYERS.some((p) => p.toLowerCase() === n.toLowerCase())) return 'That name belongs to one of the AI drafters.';
+  return null;
+}
+
+/** Seat names for a pod: the human's nickname ("You" by default), MTGO players for the rest, picked by the seed. */
+export function seatNames(seed: number, strategies: Strategy[], humanName = 'You'): string[] {
   const rng = seededRng(seed * 31 + 17);
   const names = [...MTGO_PLAYERS];
   for (let i = names.length - 1; i > 0; i--) {
@@ -78,7 +172,7 @@ export function seatNames(seed: number, strategies: Strategy[]): string[] {
     [names[i], names[j]] = [names[j], names[i]];
   }
   let next = 0;
-  return strategies.map((s) => (s === 'human' ? 'You' : names[next++]));
+  return strategies.map((s) => (s === 'human' ? humanName : names[next++]));
 }
 
 export function poolCounts(set: SetData, picks: number[]): DeckList {
@@ -158,9 +252,9 @@ export function replayDraft(set: SetData, seed: number, picks: number[], strateg
 }
 
 /** Decks, ratings and bracket for a finished draft. `humanDeck` replaces the suggested build for the human seat. */
-export function setupPod(set: SetData, draft: Draft, humanDeck?: DeckList): PodSetup {
+export function setupPod(set: SetData, draft: Draft, humanDeck?: DeckList, humanName = 'You'): PodSetup {
   if (!isOver(draft)) throw new Error('The draft is not over');
-  const names = seatNames(draft.seed, draft.strategies);
+  const names = seatNames(draft.seed, draft.strategies, humanName.trim() || 'You');
   const players: PodPlayer[] = draft.seats.map((seat, i) => {
     const picks = seat.history.map((h) => h.pick);
     const human = draft.strategies[i] === 'human';

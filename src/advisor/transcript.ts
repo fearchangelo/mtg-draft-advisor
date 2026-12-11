@@ -18,6 +18,14 @@ export interface Turn {
   events: GameEvent[];
   /** Life after the turn, a is the first player of the pairing. */
   life: { a: number; b: number };
+  /** Both hands at the start of the turn's first main phase, after the draw. Missing in pods played before hands were recorded. */
+  hands?: { a: string[]; b: string[] };
+}
+
+export interface HandRecord {
+  turn: number;
+  a: string[];
+  b: string[];
 }
 
 export interface Transcript {
@@ -46,11 +54,11 @@ export interface PodResult extends PodSetup {
 
 /** What the Forge runner returns. */
 export interface RawBracket {
-  rounds: { name: string; games: { a: number; b: number; winner: number; decided: boolean; log: string[] }[] }[];
+  rounds: { name: string; games: { a: number; b: number; winner: number; decided: boolean; log: string[]; hands?: HandRecord[] }[] }[];
   champion: number;
 }
 
-export const ENGINE = 'Forge (mimimagic fork), Forge AI piloting every deck';
+export const ENGINE = 'Forge (mimimagic fork), its Monte Carlo AI piloting every deck';
 
 const ID = / \(\d+\)/g;
 // Forge appends debugging context to some lines: "[Zone Changer: ...]", "[Card: ..., Activator: ...]".
@@ -110,7 +118,8 @@ function clean(text: string, names: { a: string; b: string }): string {
   return t.trim();
 }
 
-export function transcript(log: string[], names: { a: string; b: string }): Transcript {
+export function transcript(log: string[], names: { a: string; b: string }, hands: HandRecord[] = []): Transcript {
+  const handAt = new Map(hands.map((h) => [h.turn, { a: h.a, b: h.b }]));
   const turns: Turn[] = [];
   const pregame: GameEvent[] = [];
   const life = { a: 20, b: 20 };
@@ -124,7 +133,9 @@ export function transcript(log: string[], names: { a: string; b: string }): Tran
       const m = TURN.exec(text);
       if (m) {
         const who = m[2] as 'a' | 'b';
-        turns.push({ turn: turns.length + 1, round: Number(m[1]), player: names[who] ?? who, events: [], life: { ...life } });
+        const turn = turns.length + 1;
+        const hand = handAt.get(turn);
+        turns.push({ turn, round: Number(m[1]), player: names[who] ?? who, events: [], life: { ...life }, ...(hand ? { hands: hand } : {}) });
       }
       continue;
     }
@@ -165,7 +176,7 @@ export function podResult(setup: PodSetup, raw: RawBracket, human?: number): Pod
         b: g.b,
         winner: g.winner,
         decided: g.decided,
-        ...transcript(g.log, { a: setup.players[g.a].name, b: setup.players[g.b].name }),
+        ...transcript(g.log, { a: setup.players[g.a].name, b: setup.players[g.b].name }, g.hands),
       })),
     })),
     champion: raw.champion,

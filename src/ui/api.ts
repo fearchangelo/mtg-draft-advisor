@@ -33,7 +33,7 @@ async function call(url: string, init?: RequestInit): Promise<TournamentStatus> 
   }
 }
 
-export function startTournament(req: { set: string; seed: number; picks: number[]; deck: Record<string, number> }) {
+export function startTournament(req: { set: string; seed: number; picks: number[]; deck: Record<string, number>; name: string }) {
   return call('api/tournament', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(req) });
 }
 

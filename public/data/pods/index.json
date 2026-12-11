@@ -1,44 +1,44 @@
 [
  {
   "seed": 101,
-  "champion": "moreno13",
+  "champion": "rerere",
   "strategy": "bot",
   "archetype": "Orzhov",
   "pair": "WB"
  },
  {
   "seed": 102,
-  "champion": "Keeney",
+  "champion": "Sarlanga",
   "strategy": "win-rate",
   "archetype": "Boros",
   "pair": "WR"
  },
  {
   "seed": 103,
-  "champion": "manohito",
-  "strategy": "bot",
-  "archetype": "Simic",
-  "pair": "UG"
+  "champion": "eresopacaso",
+  "strategy": "pick-order",
+  "archetype": "Orzhov",
+  "pair": "WB"
  },
  {
   "seed": 104,
-  "champion": "ChuChuMTFKR",
+  "champion": "Fransadness",
   "strategy": "win-rate",
   "archetype": "Gruul",
   "pair": "RG"
  },
  {
   "seed": 105,
-  "champion": "MrTreeCat",
-  "strategy": "pick-order",
+  "champion": "ShadowTitan1",
+  "strategy": "bot",
   "archetype": "Orzhov",
   "pair": "WB"
  },
  {
   "seed": 106,
-  "champion": "tchuco",
-  "strategy": "advisor",
-  "archetype": "Boros",
-  "pair": "WR"
+  "champion": "_Shikamaru_",
+  "strategy": "bot",
+  "archetype": "Simic",
+  "pair": "UG"
  }
 ]

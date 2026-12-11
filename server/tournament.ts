@@ -6,11 +6,11 @@
 import { createHash } from 'node:crypto';
 import { TOTAL_PICKS } from '../src/advisor/advisor';
 import type { SetData } from '../src/advisor/data';
-import { deckProblem, replayDraft, setupPod, type DeckList, type PodSetup } from '../src/advisor/pod';
+import { deckProblem, nameProblem, replayDraft, setupPod, type DeckList, type PodSetup } from '../src/advisor/pod';
 import { BadRequest } from './explain';
 
 /** Bump when anything that changes results (decks, seeding, the runner) changes, so old cached results aren't reused. */
-export const TOURNAMENT_VERSION = 2;
+export const TOURNAMENT_VERSION = 5;
 
 export interface TournamentJob {
   id: string;
@@ -20,7 +20,7 @@ export interface TournamentJob {
 
 export function parseTournament(sets: Record<string, SetData>, body: unknown): TournamentJob {
   if (typeof body !== 'object' || body === null) throw new BadRequest('Expected a JSON object');
-  const { set: code, seed, picks, deck } = body as Record<string, unknown>;
+  const { set: code, seed, picks, deck, name: rawName } = body as Record<string, unknown>;
   if (typeof code !== 'string' || !sets[code]) throw new BadRequest('Unknown set');
   const set = sets[code];
   if (!Number.isInteger(seed) || (seed as number) < 0 || (seed as number) > 2 ** 31) throw new BadRequest('Bad seed');
@@ -42,11 +42,15 @@ export function parseTournament(sets: Record<string, SetData>, body: unknown): T
   }
   const problem = deckProblem(set, picks as number[], cards);
   if (problem) throw new BadRequest(problem);
+  if (rawName !== undefined && typeof rawName !== 'string') throw new BadRequest('Bad name');
+  const name = (rawName ?? 'You').trim() || 'You';
+  const badName = name === 'You' ? null : nameProblem(name);
+  if (badName) throw new BadRequest(badName);
 
   const sorted = Object.fromEntries(Object.entries(cards).sort(([a], [b]) => a.localeCompare(b)));
   const id = createHash('sha256')
-    .update(JSON.stringify({ v: TOURNAMENT_VERSION, set: code, seed, picks, deck: sorted }))
+    .update(JSON.stringify({ v: TOURNAMENT_VERSION, set: code, seed, picks, deck: sorted, name }))
     .digest('hex')
     .slice(0, 32);
-  return { id, setup: setupPod(set, draft, cards), human: 0 };
+  return { id, setup: setupPod(set, draft, cards, name), human: 0 };
 }
