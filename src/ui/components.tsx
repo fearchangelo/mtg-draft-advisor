@@ -68,7 +68,7 @@ export function CandidateTile({
       <div class="tile-img">
         <CardImage card={card} />
         {rank === 0 && <span class="rank">★ Suggested</span>}
-        {c.wheelChance > 0.5 && <span class="badge badge-wheel">likely wheels</span>}
+        {c.wheelChance > 0.5 && !/\bBasic\b/.test(card.type) && <span class="badge badge-wheel">likely wheels</span>}
       </div>
       <div class="tile-meta">
         <div class="score-bar">

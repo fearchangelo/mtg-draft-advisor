@@ -10,6 +10,7 @@
 import {
   COLORS,
   PAIRS,
+  PAIR_NAMES,
   fits,
   pairColors,
   type Card,
@@ -337,15 +338,18 @@ export function colorName(c: Color): string {
   return COLOR_NAMES[c];
 }
 
+const isBasicLand = (card: Card) => /\bBasic\b/.test(card.type);
+
 /** Short, factual reasons in the order a drafter cares about them. */
 export function reasonsFor(c: Candidate, advice: Advice): string[] {
   const out: string[] = [];
   const top = advice.pairs[0];
-  const sign = (x: number) => (x >= 0 ? `+${x.toFixed(1)}` : x.toFixed(1));
+  // pairPower is the card's 17lands win rate when drawn, minus that deck's average, in percentage points.
   if (c.bestPair) {
-    out.push(`${sign(c.card.pairPower[c.bestPair])} pts in ${c.bestPair} decks (${sign(c.card.power)} overall)`);
+    const pts = c.card.pairPower[c.bestPair];
+    out.push(`${PAIR_NAMES[c.bestPair]} decks win ${Math.abs(pts).toFixed(1)}% ${pts >= 0 ? 'more' : 'less'} often when they draw it`);
   } else if (c.card.role !== 'land') {
-    out.push(`Off-color for the decks you're likely to play (${sign(c.card.power)} pts overall)`);
+    out.push(`Not in the colors you're likely to play`);
   }
   if (c.bestPair && top && c.bestPair === top.pair && top.weight > 0.3) {
     out.push(`On plan: ${top.pair} is your most likely deck (${Math.round(top.weight * 100)}%)`);
@@ -370,7 +374,7 @@ export function reasonsFor(c: Candidate, advice: Advice): string[] {
     if (c.card.role === 'removal') out.push('You are short on removal');
     else if (/Creature/.test(c.card.type)) out.push('You need more creatures');
   }
-  if (c.wheelChance > 0.5) {
+  if (c.wheelChance > 0.5 && !isBasicLand(c.card)) {
     out.push(`Likely to wheel (usually last seen around pick ${c.card.alsa?.toFixed(0)})`);
   }
   if (c.parts.power > 0.5 && advice.pickNumber + advice.packNumber * PICKS_PER_PACK < 6) {
