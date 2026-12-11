@@ -2,12 +2,13 @@ import { useEffect, useState } from 'preact/hooks';
 import { loadSet, type RawSet, type SetData } from '../advisor/data';
 import { Live } from './live';
 import { Practice } from './practice';
+import { Tournament } from './tournament';
 
-type Mode = 'practice' | 'live' | 'about';
+type Mode = 'practice' | 'live' | 'tournament' | 'about';
 
 const initialMode = (): Mode => {
   const m = new URLSearchParams(location.search).get('mode');
-  return m === 'live' || m === 'about' ? m : 'practice';
+  return m === 'live' || m === 'about' || m === 'tournament' ? m : 'practice';
 };
 
 export function App() {
@@ -49,6 +50,9 @@ export function App() {
           <button type="button" class={mode === 'live' ? 'active' : ''} onClick={() => go('live')}>
             Live helper
           </button>
+          <button type="button" class={mode === 'tournament' ? 'active' : ''} onClick={() => go('tournament')}>
+            Pod tournament
+          </button>
           <button type="button" class={mode === 'about' ? 'active' : ''} onClick={() => go('about')}>
             How it works
           </button>
@@ -58,6 +62,7 @@ export function App() {
       {!set && !error && <p class="empty">Loading {`card data`}…</p>}
       {set && mode === 'practice' && <Practice set={set} />}
       {set && mode === 'live' && <Live set={set} />}
+      {set && mode === 'tournament' && <Tournament set={set} />}
       {set && mode === 'about' && <About set={set} />}
       <footer>
         {set && (

@@ -4,7 +4,7 @@
  * color preference, which is what makes the signals you read in a practice draft real.
  */
 
-import { advise, DEFAULT_PARAMS, PACKS, PICKS_PER_PACK, type Params, type PickRecord } from './advisor';
+import { advise, byPower, DEFAULT_PARAMS, PACKS, PICKS_PER_PACK, type Params, type PickRecord } from './advisor';
 import { COLORS, PAIRS, fits, type Card, type Color, type Pair, type SetData } from './data';
 
 export const SEATS = 8;
@@ -32,10 +32,28 @@ export interface Seat {
   history: PickRecord[];
 }
 
+/**
+ * How a seat drafts. 'human' waits for a click; the others pick on their own:
+ * - advisor: this project's contextual advice, top suggestion every time;
+ * - pick-order: the card the player base takes earliest on average (ATA), ignoring the pool;
+ * - win-rate: the highest games-in-hand win rate, ignoring the pool;
+ * - bot: the practice-draft bots (commit to colors, hidden color preference, some noise).
+ */
+export type Strategy = 'human' | 'advisor' | 'pick-order' | 'win-rate' | 'bot';
+
+export const STRATEGY_LABELS: Record<Strategy, string> = {
+  human: 'You',
+  advisor: 'Contextual advisor',
+  'pick-order': 'Pick order (ATA)',
+  'win-rate': 'Win rate only',
+  bot: 'Bot',
+};
+
 export interface Draft {
   seed: number;
   seats: Seat[];
   bots: Bot[];
+  strategies: Strategy[];
   /** packs[seat] is the pack currently in front of that seat. */
   packs: number[][];
   /** 0..41 for the next pick, 42 when the draft is over. */
@@ -48,7 +66,12 @@ function openPacks(set: SetData, rng: Rng): number[][] {
   return Array.from({ length: SEATS }, () => [...set.packs[Math.floor(rng() * set.packs.length)]]);
 }
 
-export function newDraft(set: SetData, seed: number): Draft {
+export function newDraft(
+  set: SetData,
+  seed: number,
+  strategies: Strategy[] = ['human', ...Array<Strategy>(SEATS - 1).fill('bot')],
+): Draft {
+  if (strategies.length !== SEATS) throw new Error(`A pod needs ${SEATS} strategies`);
   const rng = seededRng(seed);
   const bots: Bot[] = Array.from({ length: SEATS }, () => {
     const likes: Partial<Record<Color, number>> = {};
@@ -61,6 +84,7 @@ export function newDraft(set: SetData, seed: number): Draft {
     seed,
     seats: Array.from({ length: SEATS }, () => ({ history: [] })),
     bots,
+    strategies,
     packs: openPacks(set, rng),
     pickIndex: 0,
   };
@@ -91,14 +115,34 @@ export function botPick(set: SetData, draft: Draft, seat: number, rng: Rng): num
   return best;
 }
 
-/** Everyone picks (seat 0 is you), packs move one seat, and new packs open after pick 14. */
-export function step(set: SetData, draft: Draft, yourPick: number): Draft {
+/** The pick a non-human seat makes now. */
+export function autoPick(set: SetData, draft: Draft, seat: number, rng: Rng): number {
+  const pack = draft.packs[seat];
+  switch (draft.strategies[seat]) {
+    case 'advisor':
+      return advise(set, { history: draft.seats[seat].history, pack }).candidates[0].card.id;
+    case 'pick-order':
+      return [...new Set(pack)].map((id) => set.cards[id]).sort((a, b) => a.takenAt - b.takenAt)[0].id;
+    case 'win-rate':
+      return byPower(set, pack)[0].id;
+    default:
+      return botPick(set, draft, seat, rng);
+  }
+}
+
+/** Everyone picks, packs move one seat, and new packs open after pick 14. Human seats pick `yourPick`. */
+export function step(set: SetData, draft: Draft, yourPick?: number): Draft {
   if (draft.pickIndex >= PACKS * PICKS_PER_PACK) return draft;
-  if (!draft.packs[0].includes(yourPick)) throw new Error('That card is not in your pack');
   const rng = seededRng(draft.seed * 1000 + draft.pickIndex + 1);
   const seats = draft.seats.map((s) => ({ history: [...s.history] }));
   const remaining = draft.packs.map((pack, seat) => {
-    const pick = seat === 0 ? yourPick : botPick(set, draft, seat, rng);
+    let pick: number;
+    if (draft.strategies[seat] === 'human') {
+      if (yourPick === undefined || !pack.includes(yourPick)) throw new Error('That card is not in your pack');
+      pick = yourPick;
+    } else {
+      pick = autoPick(set, draft, seat, rng);
+    }
     seats[seat].history.push({ pack: [...pack], pick });
     const rest = [...pack];
     rest.splice(rest.indexOf(pick), 1);
