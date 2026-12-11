@@ -274,12 +274,9 @@ footer p { max-width: 900px; margin: 0.25rem auto; }
 .running h3 { margin: 0 0 0.25rem; }
 .spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--accent); animation: spin 0.9s linear infinite; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.table-row { display: grid; grid-template-columns: 1.2rem minmax(0, 1fr) auto; grid-template-areas: 'seed name dots' 'seed style arch'; gap: 0 0.5rem; padding: 0.3rem 0; border-bottom: 1px solid var(--line); font-size: 0.86rem; align-items: center; }
-.table-row .seed { grid-area: seed; }
-.table-row .row-label { grid-area: name; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
-.table-row > .muted:nth-of-type(3) { grid-area: style; font-size: 0.78rem; }
-.table-row > :nth-child(4) { grid-area: dots; justify-self: end; }
-.table-row > :nth-child(5) { grid-area: arch; justify-self: end; font-size: 0.78rem; }
+.table-row { display: grid; grid-template-columns: 1.2rem minmax(0, 1fr) auto auto; gap: 0 0.5rem; padding: 0.35rem 0; border-bottom: 1px solid var(--line); font-size: 0.86rem; align-items: center; }
+.table-row .row-label { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.table-row > :last-child { font-size: 0.8rem; }
 /* The suggested pick sits in pack order, so it needs to stand out wherever it is. */
 .tile-top { border-width: 2px; box-shadow: 0 0 0 2px var(--accent), 0 0 28px -4px rgba(212, 168, 67, 0.75); }
 .tile:not(.tile-top) .tile-img img { filter: saturate(0.85) brightness(0.92); }
@@ -403,3 +400,8 @@ footer p { max-width: 900px; margin: 0.25rem auto; }
   .hand-cards { gap: 0.15rem 0.2rem; }
   .hand-card { font-size: 0.68rem; padding: 0 0.25rem; }
 }
+
+.running .playing { margin: 0.6rem 0 0.4rem; }
+.progress { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; margin-bottom: 0.3rem; }
+.progress > span { display: block; height: 100%; background: var(--accent); border-radius: 999px; transition: width 0.6s ease; }
+.running > div:last-child { flex: 1; min-width: 0; }

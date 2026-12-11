@@ -86,7 +86,14 @@ async function tournamentStatus(id: string): Promise<APIGatewayProxyResultV2> {
   if (item.status === 'running' && Date.now() - item.created > STALE_MS) {
     return json(200, { id, status: 'failed', error: 'The simulation took too long. Try again.' });
   }
-  return json(200, { id, status: item.status, error: item.error, result: item.status === 'done' ? `results/${id}.json` : undefined });
+  return json(200, {
+    id,
+    status: item.status,
+    error: item.error,
+    playing: item.playing,
+    gamesDone: item.gamesDone,
+    result: item.status === 'done' ? `results/${id}.json` : undefined,
+  });
 }
 
 async function startTournament(who: string, raw: string): Promise<APIGatewayProxyResultV2> {

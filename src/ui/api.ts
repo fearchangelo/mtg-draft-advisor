@@ -18,7 +18,7 @@ export async function explain(set: string, history: PickRecord[], pack: number[]
 }
 
 export type TournamentStatus =
-  | { status: 'running'; id: string }
+  | { status: 'running'; id: string; playing?: string; gamesDone?: number }
   | { status: 'done'; id: string; result: string }
   | { status: 'failed'; id?: string; error: string };
 

@@ -10,9 +10,7 @@ heading for, the colors your neighbours are leaving open, and what your deck sti
 
 - **Practice draft:** draft against seven bots that commit to colors as they go, so the signals you
   read are real. At the end you see a suggested 40-card deck and what your neighbours were drafting.
-- **Live helper:** drafting on Arena or at a table? Type in the cards in your pack and get the same
-  ranking for your real draft. Picks are saved in the browser.
-- **Why this pick?** Claude explains the top pick in plain words, from the advisor's numbers for that
+- **Why this suggestion?** Claude explains the top pick in plain words, from the advisor's numbers for that
   exact position.
 
 Current set: *Star Trek* (TRK), built from 33,878 drafts and 180,708 games of 17lands public data.
@@ -127,7 +125,7 @@ from [17lands public datasets](https://www.17lands.com/public_datasets)). It tak
 | Path | What |
 |---|---|
 | `src/advisor/` | data loading, contextual scoring, practice draft and deck builder |
-| `src/ui/` | Preact app: practice draft, live helper, explanation |
+| `src/ui/` | Preact app: practice draft, tournaments, explanation |
 | `server/` | the `/api/explain` Lambda and its prompt |
 | `pipeline/` | Python + DuckDB: 17lands logs and Scryfall into `public/data/<SET>.json` |
 | `scripts/eval.ts` | held-out evaluation |

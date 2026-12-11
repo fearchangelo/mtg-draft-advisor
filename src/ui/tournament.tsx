@@ -14,13 +14,6 @@ interface PodSummary {
   pair: string;
 }
 
-const STRATEGY_NAMES: Record<string, string> = {
-  human: 'You',
-  advisor: 'Contextual advisor',
-  'pick-order': 'Pick order (ATA)',
-  'win-rate': 'Win rate only',
-  bot: 'Bot',
-};
 
 /** The "AI pods" tab: precomputed all-AI pods, or a shared result with ?t=<id>. */
 export function Tournament({ set }: { set: SetData }) {
@@ -68,20 +61,19 @@ export function Tournament({ set }: { set: SetData }) {
       <div class="pick-header">
         <div>
           <h2>AI pods</h2>
-          <p class="muted">Eight AI drafters, two of each style, draft the same packs and play a bracket in Forge.</p>
+          <p class="muted">Eight AI drafters draft the same packs and play a bracket in Forge.</p>
         </div>
         <label class="pod-select">
           <span class="muted">Pod</span>
           <select value={seed ?? ''} onChange={(e) => setSeed(Number((e.target as HTMLSelectElement).value))}>
             {index.map((p) => (
               <option key={p.seed} value={p.seed}>
-                #{p.seed}: {p.champion} ({STRATEGY_NAMES[p.strategy] ?? p.strategy}) won with {p.archetype}
+                #{p.seed}: {p.champion} won with {p.archetype}
               </option>
             ))}
           </select>
         </label>
       </div>
-      <StrategyTally index={index} />
       {pod ? <PodView set={set} pod={pod} /> : <p class="empty">Loading pod…</p>}
     </div>
   );
@@ -139,21 +131,6 @@ function YourDecks() {
         ))}
       </ul>
     </section>
-  );
-}
-
-function StrategyTally({ index }: { index: PodSummary[] }) {
-  const counts = new Map<string, number>();
-  for (const p of index) counts.set(p.strategy, (counts.get(p.strategy) ?? 0) + 1);
-  return (
-    <p class="note">
-      Titles across {index.length} simulated pod{index.length === 1 ? '' : 's'}:{' '}
-      {[...counts.entries()]
-        .sort((a, b) => b[1] - a[1])
-        .map(([s, n]) => `${STRATEGY_NAMES[s] ?? s} ${n}`)
-        .join(' · ')}
-      .
-    </p>
   );
 }
 
@@ -256,10 +233,7 @@ function HumanSummary({ pod, seat, onShow }: { pod: PodResult; seat: number; onS
             <li key={g.id}>
               <span class={`wl ${won ? 'w' : 'l'}`}>{won ? 'W' : 'L'}</span>
               <span>
-                {ROUND_SHORT[round]} vs <strong>{opp.name}</strong>{' '}
-                <span class="muted">
-                  ({STRATEGY_NAMES[opp.strategy]}, {opp.archetype})
-                </span>
+                {ROUND_SHORT[round]} vs <strong>{opp.name}</strong> <ColorDots colors={opp.pair} />
               </span>
               <span class="muted">
                 {lifeOf(g, seat)}–{lifeOf(g, opp.seat)} life, {g.turns.length} turns
@@ -307,9 +281,6 @@ function Bracket({ pod, selected, onSelect }: { pod: PodResult; selected: string
             <span class="trophy">🏆</span>
             <ColorDots colors={champ.pair} />
             <strong>{champ.name}</strong>
-            <span class="muted">
-              {STRATEGY_NAMES[champ.strategy]} · {champ.archetype}
-            </span>
           </div>
         </div>
       </div>
@@ -333,7 +304,7 @@ function PlayerDeck({ set, pod, player, rank }: { set: SetData; pod: PodResult; 
         <div>
           <strong>{player.name}</strong>
           <small class="muted">
-            {STRATEGY_NAMES[player.strategy]} · <ColorDots colors={player.pair} /> {player.archetype}
+            <ColorDots colors={player.pair} /> {player.archetype}
           </small>
         </div>
         <span class="result">{finish(pod, player.seat)}</span>

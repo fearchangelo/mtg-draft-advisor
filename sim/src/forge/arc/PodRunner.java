@@ -83,6 +83,14 @@ public final class PodRunner {
         final long seed = in.get("seed").getAsLong();
         final String set = in.get("set").getAsString();
         final JsonArray players = in.getAsJsonArray("players");
+        if (in.has("match")) {
+            // One game of the bracket (round r, match i), so the caller can report progress between games.
+            final JsonObject m = in.getAsJsonObject("match");
+            final int r = m.get("round").getAsInt();
+            final int i = m.get("index").getAsInt();
+            return play(seed * 1000 + r * 100 + i * 10, set, players, m.get("a").getAsInt(), m.get("b").getAsInt(),
+                    ROUNDS[r] + " " + (i + 1));
+        }
         JsonArray pairs = in.getAsJsonArray("quarterfinals");
         final JsonArray rounds = new JsonArray();
         int champion = -1;

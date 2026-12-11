@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { advise, TOTAL_PICKS } from '../advisor/advisor';
 import { COLORS, PAIR_NAMES, type Card, type SetData } from '../advisor/data';
-import { isOver, mainPair, newDraft, step, STRATEGY_LABELS, type Draft } from '../advisor/draft';
+import { isOver, mainPair, newDraft, step, type Draft } from '../advisor/draft';
 import {
   BASIC_NAMES,
   deckProblem,
@@ -133,7 +133,7 @@ export function Practice({ set }: { set: SetData }) {
 
 type Stage =
   | { kind: 'build' }
-  | { kind: 'running'; id: string | null; started: number }
+  | { kind: 'running'; id: string | null; started: number; playing?: string; done?: number }
   | { kind: 'done'; id: string; pod: PodResult }
   | { kind: 'error'; message: string };
 
@@ -160,6 +160,7 @@ function DraftOver({ set, draft, tally, onRestart }: { set: SetData; draft: Draf
       if (i > 0 || started.status !== 'done') await new Promise((r) => setTimeout(r, 2500));
       const s = await tournamentStatus(id);
       if (s.status === 'failed') return setStage({ kind: 'error', message: s.error });
+      if (s.status === 'running') setStage((st) => (st.kind === 'running' ? { ...st, playing: s.playing, done: s.gamesDone ?? 0 } : st));
       if (s.status === 'done') {
         const pod = loadPod((await fetch(s.result).then((r) => r.json())) as StoredPod);
         const me = pod.players[pod.human ?? 0];
@@ -222,7 +223,7 @@ function DraftOver({ set, draft, tally, onRestart }: { set: SetData; draft: Draf
       {stage.kind === 'build' && (
         <DeckBuilder set={set} draft={draft} picks={picks} cards={cards} onChange={setCards} onPlay={play} name={name} onName={setName} />
       )}
-      {stage.kind === 'running' && <Running started={stage.started} />}
+      {stage.kind === 'running' && <Running started={stage.started} playing={stage.playing} done={stage.done ?? 0} />}
       {stage.kind === 'error' && (
         <div class="note error">
           {stage.message}{' '}
@@ -236,7 +237,7 @@ function DraftOver({ set, draft, tally, onRestart }: { set: SetData; draft: Draf
   );
 }
 
-function Running({ started }: { started: number }) {
+function Running({ started, playing, done }: { started: number; playing?: string; done: number }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 500);
@@ -247,11 +248,17 @@ function Running({ started }: { started: number }) {
     <section class="panel running">
       <div class="spinner" aria-hidden="true" />
       <div>
-        <h3>Forge is playing your bracket…</h3>
+        <h3>AI is playing out the draft…</h3>
         <p class="muted">
-          Seven real games of Magic: four quarterfinals, two semifinals and the final, with the improved Forge AI (Monte Carlo search) piloting every deck. This usually takes
-          two to three minutes. {s}s
+          This usually takes two to three minutes. {s}s
         </p>
+        <p class="playing">
+          Currently playing: <strong>{playing ?? 'Starting'}</strong>
+        </p>
+        <div class="progress" role="progressbar" aria-valuemin={0} aria-valuemax={7} aria-valuenow={done}>
+          <span style={{ width: `${Math.max(3, (done / 7) * 100)}%` }} />
+        </div>
+        <small class="muted">{done} of 7 games played</small>
       </div>
     </section>
   );
@@ -383,7 +390,6 @@ function DeckBuilder({
               <li key={seat} class="table-row">
                 <span class="seed">{seat + 1}</span>
                 <span class="row-label">{names[seat]}</span>
-                <span class="muted">{seat === 0 ? '' : STRATEGY_LABELS[draft.strategies[seat]]}</span>
                 <ColorDots colors={p} />
                 <span class="muted">{PAIR_NAMES[p]}</span>
               </li>

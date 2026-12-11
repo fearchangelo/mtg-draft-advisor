@@ -1,15 +1,14 @@
 import { useEffect, useState } from 'preact/hooks';
 import { loadSet, type RawSet, type SetData } from '../advisor/data';
-import { Live } from './live';
 import { Practice } from './practice';
 import { CardPreview } from './cards';
 import { Tournament } from './tournament';
 
-type Mode = 'practice' | 'live' | 'tournament' | 'about';
+type Mode = 'practice' | 'tournament' | 'about';
 
 const initialMode = (): Mode => {
   const m = new URLSearchParams(location.search).get('mode');
-  return m === 'live' || m === 'about' || m === 'tournament' ? m : 'practice';
+  return m === 'about' || m === 'tournament' ? m : 'practice';
 };
 
 export function App() {
@@ -48,9 +47,6 @@ export function App() {
             <span class="hide-phone">Practice </span>
             <span class="cap-phone">draft</span>
           </button>
-          <button type="button" class={mode === 'live' ? 'active' : ''} onClick={() => go('live')}>
-            Live<span class="hide-phone"> helper</span>
-          </button>
           <button type="button" class={mode === 'tournament' ? 'active' : ''} onClick={() => go('tournament')}>
             Tournaments
           </button>
@@ -63,7 +59,6 @@ export function App() {
       {error && <p class="empty">Couldn't load the card data ({error}).</p>}
       {!set && !error && <p class="empty">Loading {`card data`}…</p>}
       {set && mode === 'practice' && <Practice set={set} />}
-      {set && mode === 'live' && <Live set={set} />}
       {set && mode === 'tournament' && <Tournament set={set} />}
       {set && mode === 'about' && <About set={set} />}
       {set && <CardPreview set={set} />}
