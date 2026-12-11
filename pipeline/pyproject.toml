@@ -1,0 +1,9 @@
+[project]
+name = "draft-advisor-pipeline"
+version = "0.1.0"
+description = "Builds card stats for the draft advisor from 17lands public data"
+requires-python = ">=3.12"
+dependencies = ["duckdb>=1.1", "httpx>=0.27"]
+
+[tool.uv]
+package = false

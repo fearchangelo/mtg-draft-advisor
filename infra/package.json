@@ -1,0 +1,22 @@
+{
+  "name": "draft-advisor-infra",
+  "version": "1.0.0",
+  "description": "AWS CDK app for Draft Advisor",
+  "scripts": {
+    "synth": "cdk synth",
+    "deploy": "cdk deploy --require-approval never",
+    "typecheck": "tsc"
+  },
+  "type": "commonjs",
+  "private": true,
+  "dependencies": {
+    "aws-cdk-lib": "^2.279.0",
+    "constructs": "^10.8.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "aws-cdk": "^2.1150.0",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
