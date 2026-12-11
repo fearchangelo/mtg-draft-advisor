@@ -82,7 +82,7 @@ export function Practice({ set }: { set: SetData }) {
               Pack {advice.packNumber + 1}, pick {advice.pickNumber + 1}
             </h2>
             <p class="muted">
-              Click the card you take, or press Enter for the top suggestion. This pack passes {dir}.
+              Cards are in pack order: mythic, rare, uncommon, common. Click the card you take, or press Enter for the suggested one (★). This pack passes {dir}.
             </p>
           </div>
           <div class="tally">

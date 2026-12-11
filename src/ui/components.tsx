@@ -65,7 +65,7 @@ export function CandidateTile({
     >
       <div class="tile-img">
         <CardImage card={card} />
-        <span class="rank">{rank + 1}</span>
+        <span class="rank" title={`Advisor's rank ${rank + 1} of this pack`}>{rank === 0 ? '★ Suggested' : rank + 1}</span>
         {c.wheelChance > 0.5 && <span class="badge badge-wheel">likely wheels</span>}
       </div>
       <div class="tile-meta">
@@ -87,6 +87,19 @@ export function CandidateTile({
   );
 }
 
+const RARITY_ORDER: Record<string, number> = { mythic: 0, rare: 1, uncommon: 2, common: 3 };
+const COLOR_ORDER = 'WUBRG';
+
+/** Pack order as a draft client shows it: rarity, then color (mono WUBRG, multicolor, colorless, lands), then cost. */
+function packOrder(card: Candidate['card']): [number, number, number] {
+  const basic = /Basic Land/.test(card.type);
+  const rarity = basic ? 4 : (RARITY_ORDER[card.rarity] ?? 3);
+  const color =
+    card.role === 'land' ? 7 : card.colorList.length === 1 ? COLOR_ORDER.indexOf(card.colorList[0]) : card.colorList.length > 1 ? 5 : 6;
+  return [rarity, color, card.cmc];
+}
+
+/** The pack in its usual order, with the advisor's top pick highlighted where it sits. */
 export function PackGrid({
   advice,
   onPick,
@@ -94,10 +107,12 @@ export function PackGrid({
   advice: Advice;
   onPick?: (id: number) => void;
 }) {
+  const ranked = advice.candidates.map((c, rank) => ({ c, rank, key: packOrder(c.card) }));
+  ranked.sort((a, b) => a.key[0] - b.key[0] || a.key[1] - b.key[1] || a.key[2] - b.key[2] || a.c.card.name.localeCompare(b.c.card.name));
   return (
     <div class="grid">
-      {advice.candidates.map((c, i) => (
-        <CandidateTile key={c.card.id} c={c} rank={i} onPick={onPick} />
+      {ranked.map(({ c, rank }) => (
+        <CandidateTile key={c.card.id} c={c} rank={rank} onPick={onPick} />
       ))}
     </div>
   );

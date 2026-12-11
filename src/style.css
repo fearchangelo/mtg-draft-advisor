@@ -282,3 +282,7 @@ footer p { max-width: 900px; margin: 0.25rem auto; }
 .table-row > .muted:nth-of-type(3) { grid-area: style; font-size: 0.78rem; }
 .table-row > :nth-child(4) { grid-area: dots; justify-self: end; }
 .table-row > :nth-child(5) { grid-area: arch; justify-self: end; font-size: 0.78rem; }
+/* The suggested pick sits in pack order, so it needs to stand out wherever it is. */
+.tile-top { border-width: 2px; box-shadow: 0 0 0 2px var(--accent), 0 0 28px -4px rgba(212, 168, 67, 0.75); }
+.tile:not(.tile-top) .tile-img img { filter: saturate(0.85) brightness(0.92); }
+.tile:not(.tile-top):hover .tile-img img { filter: none; }
