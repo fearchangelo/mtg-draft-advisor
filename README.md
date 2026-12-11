@@ -65,7 +65,7 @@ eight decklists. Hovering a card name shows the card.
   about $0.005). A Node worker invoked asynchronously calls it and stores Forge's raw logs in S3. The page turns them into
   transcripts, so formatting fixes reach old results. The same inputs always give the same games, so results are cached by input
   and can be shared with a permalink.
-- Caps: 8 tournaments per visitor per day, 20 for the whole site (at most about $6 a month).
+- Caps: 8 tournaments per visitor per day, 20 for the whole site (at most about $3 a month).
 - The "AI pods" tab shows all-AI pods, two drafters of each strategy, made with `sim/build.sh` and `npx tsx scripts/pod.ts <seed>...`.
 
 ## Architecture
