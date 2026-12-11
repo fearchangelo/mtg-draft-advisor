@@ -10,7 +10,7 @@ import { deckProblem, nameProblem, replayDraft, setupPod, type DeckList, type Po
 import { BadRequest } from './explain';
 
 /** Bump when anything that changes results (decks, seeding, the runner) changes, so old cached results aren't reused. */
-export const TOURNAMENT_VERSION = 5;
+export const TOURNAMENT_VERSION = 6;
 
 export interface TournamentJob {
   id: string;

@@ -186,14 +186,17 @@ function DraftOver({ set, draft, tally, onRestart }: { set: SetData; draft: Draf
   return (
     <div class="over">
       <div class="pick-header">
-        <div>
-          <h2>{stage.kind === 'done' ? 'Your pod tournament' : 'Draft complete: build your deck'}</h2>
-          <p class="muted">
-            You took the suggestion {tally.agreed} of {TOTAL_PICKS} times.{' '}
-            {stage.kind === 'build' &&
-              'Here is a 40-card build from your picks. Adjust it, then play an 8-player bracket against your table.'}
-          </p>
-        </div>
+        {stage.kind === 'build' ? (
+          <div>
+            <h2>Draft complete: build your deck</h2>
+            <p class="muted">
+              You took the suggestion {tally.agreed} of {TOTAL_PICKS} times. Here is a 40-card build from your picks. Adjust it, then play
+              an 8-player bracket against your table.
+            </p>
+          </div>
+        ) : (
+          <div />
+        )}
         <div class="tally">
           {stage.kind === 'done' && (
             <>

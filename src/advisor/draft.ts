@@ -193,24 +193,45 @@ export interface DeckSuggestion {
 }
 
 /** A 40-card build: the best 23 spells in the strongest pair, nonbasic lands that fit, basics by color weight. */
+export const DECK_LANDS = 17;
+
+/**
+ * A 40-card deck: the 23 best spells in the main pair, 17 lands (on-color nonbasics first), basics split the way
+ * Limited players do it: by mana symbols, but the second color keeps at least 7 sources and the first at most 10,
+ * unless the second color is only a light splash (3 cards or fewer), which gets 4.
+ */
 export function buildDeck(set: SetData, history: PickRecord[]): DeckSuggestion {
   const pair = mainPair(set, history);
   const pool = history.map((h) => set.cards[h.pick]);
   const playable = pool.filter((c) => c.role !== 'land' && fits(c, pair)).sort((a, b) => b.pairPower[pair] - a.pairPower[pair]);
-  const spells = playable.slice(0, 23);
-  const lands = pool.filter((c) => c.role === 'land' && fits(c, pair) && c.colorList.length > 0).slice(0, 3);
-  const basicsCount = 40 - spells.length - lands.length;
-  const pips: Record<Color, number> = { W: 0, U: 0, B: 0, R: 0, G: 0 };
-  for (const c of spells) for (const sym of c.cost.matchAll(/\{([WUBRG])\}/g)) pips[sym[1] as Color] += 1;
+  const spells = playable.slice(0, 40 - DECK_LANDS);
+  // Short on playables: an 18th land, then the strongest of the rest.
+  const nonbasics = pool.filter((c) => c.role === 'land' && fits(c, pair) && c.colorList.length > 0).slice(0, 3);
+  const landTotal = spells.length < 40 - DECK_LANDS ? DECK_LANDS + 1 : DECK_LANDS;
+  if (spells.length + landTotal < 40) {
+    const rest = pool.filter((c) => c.role !== 'land' && !spells.includes(c)).sort((x, y) => y.power - x.power);
+    spells.push(...rest.slice(0, 40 - landTotal - spells.length));
+  }
+  const basicsCount = Math.max(0, landTotal - nonbasics.length);
   const [a, b] = [pair[0] as Color, pair[1] as Color];
-  const share = pips[a] + pips[b] > 0 ? pips[a] / (pips[a] + pips[b]) : 0.5;
-  const nA = Math.round(basicsCount * share);
-  const used = new Set([...spells, ...lands]);
+  const pips: Record<Color, number> = { W: 0, U: 0, B: 0, R: 0, G: 0 };
+  const cardsOf: Record<Color, number> = { W: 0, U: 0, B: 0, R: 0, G: 0 };
+  for (const c of spells) {
+    for (const sym of c.cost.matchAll(/\{([WUBRG])\}/g)) pips[sym[1] as Color] += 1;
+    for (const col of new Set(c.cost.match(/[WUBRG]/g) ?? [])) cardsOf[col as Color] += 1;
+  }
+  const [major, minor] = pips[a] >= pips[b] ? [a, b] : [b, a];
+  const share = pips[a] + pips[b] > 0 ? pips[minor] / (pips[a] + pips[b]) : 0.5;
+  let nMinor = Math.round(basicsCount * share);
+  if (cardsOf[minor] === 0) nMinor = 0;
+  else if (cardsOf[minor] <= 3) nMinor = Math.max(nMinor, Math.min(4, basicsCount));
+  else nMinor = Math.min(Math.max(nMinor, basicsCount - 10, 7), Math.floor(basicsCount / 2));
+  const used = new Set([...spells, ...nonbasics]);
   return {
     pair,
     spells,
-    lands,
-    basics: { [a]: nA, [b]: basicsCount - nA },
+    lands: nonbasics,
+    basics: { [major]: basicsCount - nMinor, [minor]: nMinor },
     sideboard: pool.filter((c) => !used.has(c)),
   };
 }

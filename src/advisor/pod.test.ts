@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { advise } from './advisor';
 import { loadSet, type RawSet } from './data';
-import { isOver, newDraft, step } from './draft';
+import { buildDeck, isOver, newDraft, step } from './draft';
 import { deckProblem, deckSize, HUMAN_POD, nameProblem, replayDraft, seatNames, setupPod, suggestedList } from './pod';
 import { transcript } from './transcript';
 
@@ -106,5 +106,19 @@ describe('transcript', () => {
     ]);
     expect(t.pregame[0].text).toBe('You play first. LucasG1ggs is on the draw.');
     expect(t.finalLife).toEqual({ a: 17, b: 20 });
+  });
+});
+
+describe('suggested mana base', () => {
+  it('plays 17 lands and gives a real second color at least 7 basics', () => {
+    const counts: Record<string, number> = { 'Cold-Blooded Crew': 3, 'Common Goal': 3 };
+    const names = ['Moopsy', 'Jake Sisko, War Correspondent', 'Captain Pike, Fullness of Time', 'Lieutenant Commander Data',
+      'Sylvia Tilly, Joy of Discovery', 'Captain Kathryn Janeway', 'Ensign Pavel Chekov', 'Hoshi Sato, Exolinguist',
+      'Photosynthetic Physician', 'Cold-Blooded Crew', 'Amok Time', 'Interstellar Effigy', 'First Contact', 'Marooned',
+      'Common Goal', 'Warp Speed', 'Make It So', 'Sickbay', 'Cloak and Phaser'];
+    const history = names.flatMap((n) => Array<number>(counts[n] ?? 1).fill(set.byName.get(n)!.id)).map((pick) => ({ pack: [pick], pick }));
+    const deck = buildDeck(set, history);
+    expect(deck.spells).toHaveLength(23);
+    expect(deck.basics).toEqual({ G: 10, U: 7 });
   });
 });
