@@ -41,7 +41,6 @@ export function App() {
           </span>
           <div>
             <h1>Draft Advisor</h1>
-            <p class="muted">Contextual pick advice for Magic: The Gathering drafts</p>
           </div>
         </div>
         <nav>
@@ -118,7 +117,7 @@ function About({ set }: { set: SetData }) {
         player 47.5% of the time, against 41% for the consensus pick order and 39% for raw win rate. The gap is widest in packs 2 and 3, once
         context matters. Matching strong players isn't the same as being right, but it shows the context is doing real work.
       </p>
-      <h3>"Why this pick?"</h3>
+      <h3>"Why this suggestion?"</h3>
       <p>
         The explanation button sends the card ids of your position to a small AWS Lambda, which recomputes the same numbers and asks Claude to
         explain them in plain words. Answers are cached, and there is a daily limit.

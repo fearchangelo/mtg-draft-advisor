@@ -6,9 +6,10 @@ import type { Explanation } from './api';
 
 export const pts = (x: number) => `${x >= 0 ? '+' : '−'}${Math.abs(x).toFixed(1)}`;
 
+/** The official mana symbol, from Scryfall's symbol set ({W/U} is WU.svg, {2} is 2.svg). */
 export function Pip({ symbol }: { symbol: string }) {
-  const color = /^[WUBRG]$/.test(symbol) ? symbol : 'C';
-  return <span class={`pip pip-${color}`}>{color === 'C' ? symbol : ''}</span>;
+  const file = symbol.replace(/\//g, '').toUpperCase();
+  return <img class="pip" src={`https://svgs.scryfall.io/card-symbols/${file}.svg`} alt={`{${symbol}}`} title={`{${symbol}}`} />;
 }
 
 export function ManaCost({ cost }: { cost: string }) {
@@ -149,7 +150,7 @@ export function ReadPanel({ advice }: { advice: Advice }) {
   ].filter(([, v]) => (v as number) >= 0.5) as [string, number, number][];
   return (
     <Fold
-      title="Your read"
+      title="Where you're heading"
       summary={
         <>
           <ColorDots colors={top[0].pair} /> {PAIR_NAMES[top[0].pair]} {Math.round(top[0].weight * 100)}%
@@ -269,7 +270,7 @@ export function ExplainBox({ explanation, onAsk }: { explanation: Explanation | 
     <div class="explain">
       {explanation === null && (
         <button type="button" class="ghost small" onClick={onAsk}>
-          Why this pick?
+          Why this suggestion?
         </button>
       )}
       {explanation?.state === 'loading' && <p class="muted">Claude is reading the position…</p>}

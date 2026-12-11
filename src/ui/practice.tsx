@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { advise, PICKS_PER_PACK, TOTAL_PICKS } from '../advisor/advisor';
+import { advise, TOTAL_PICKS } from '../advisor/advisor';
 import { COLORS, PAIR_NAMES, type Card, type SetData } from '../advisor/data';
-import { isOver, mainPair, newDraft, passDirection, step, STRATEGY_LABELS, type Draft } from '../advisor/draft';
+import { isOver, mainPair, newDraft, step, STRATEGY_LABELS, type Draft } from '../advisor/draft';
 import {
   BASIC_NAMES,
   deckProblem,
@@ -95,8 +95,6 @@ export function Practice({ set }: { set: SetData }) {
 
   if (!advice) return <DraftOver set={set} draft={draft} tally={tally} onRestart={restart} />;
 
-  const packNumber = Math.floor(draft.pickIndex / PICKS_PER_PACK);
-  const dir = passDirection(packNumber) === 1 ? 'left' : 'right';
   return (
     <div class="layout">
       <main>
@@ -105,9 +103,6 @@ export function Practice({ set }: { set: SetData }) {
             <h2>
               Pack {advice.packNumber + 1}, pick {advice.pickNumber + 1}
             </h2>
-            <p class="muted">
-              Tap a card to take it. <span class="hide-phone">Enter takes the ★ suggestion. </span>Passes {dir}.
-            </p>
           </div>
           <div class="tally">
             {tally.total > 0 && (
