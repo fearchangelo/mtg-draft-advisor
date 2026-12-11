@@ -17,7 +17,7 @@ import {
 import { HttpOrigin, S3BucketOrigin } from 'aws-cdk-lib/aws-cloudfront-origins';
 import { AttributeType, BillingMode, Table } from 'aws-cdk-lib/aws-dynamodb';
 import { PolicyStatement } from 'aws-cdk-lib/aws-iam';
-import { Architecture, Runtime } from 'aws-cdk-lib/aws-lambda';
+import { Architecture, Code, Function as LambdaFunction, Runtime } from 'aws-cdk-lib/aws-lambda';
 import { NodejsFunction, OutputFormat } from 'aws-cdk-lib/aws-lambda-nodejs';
 import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import { BlockPublicAccess, Bucket, BucketEncryption } from 'aws-cdk-lib/aws-s3';
@@ -31,8 +31,9 @@ const MODEL_ID = 'global.anthropic.claude-haiku-4-5-20251001-v1:0';
 const FOUNDATION_MODEL = 'anthropic.claude-haiku-4-5-20251001-v1:0';
 
 /**
- * Pay-per-use only: S3 + CloudFront for the app and its card data, and one Lambda behind an
- * HTTP API for "Why this pick?", with DynamoDB as answer cache and spend counter. Idle cost ~$0.
+ * Pay-per-use only: S3 + CloudFront for the app and its card data; one Lambda behind an HTTP API for "Why this pick?"
+ * and for starting tournaments; a worker Lambda and a Java Lambda running Forge to play them. DynamoDB holds the
+ * answer cache, tournament status and the daily spend counters. Idle cost ~$0.
  */
 export class DraftAdvisorStack extends Stack {
   constructor(scope: Construct, id: string, props?: StackProps) {
@@ -45,6 +46,57 @@ export class DraftAdvisorStack extends Stack {
       // Only a cache and daily counters live here.
       removalPolicy: RemovalPolicy.DESTROY,
     });
+
+    const bucket = new Bucket(this, 'SiteBucket', {
+      blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
+      encryption: BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      removalPolicy: RemovalPolicy.DESTROY,
+      autoDeleteObjects: true,
+      // Tournament results are kept for three months.
+      lifecycleRules: [{ prefix: 'results/', expiration: Duration.days(90) }],
+    });
+
+    const bundling = {
+      format: OutputFormat.ESM,
+      minify: true,
+      sourceMap: true,
+      target: 'node22',
+      // The AWS SDK v3 ships with the Lambda runtime; the Anthropic SDK is bundled.
+      externalModules: ['@aws-sdk/*'],
+      banner: "import { createRequire } from 'module'; const require = createRequire(import.meta.url);",
+    };
+
+    // Forge (the mimimagic fork) plays a whole bracket in one JVM: sim/build.sh builds this package.
+    const runner = new LambdaFunction(this, 'ForgeRunner', {
+      runtime: Runtime.JAVA_21,
+      architecture: Architecture.ARM_64,
+      handler: 'forge.arc.PodRunner::handle',
+      code: Code.fromAsset(path.join(ROOT, 'sim', 'build', 'lambda')),
+      memorySize: 3008,
+      timeout: Duration.minutes(14),
+      environment: { JAVA_TOOL_OPTIONS: '-Djava.awt.headless=true -Duser.home=/tmp' },
+      retryAttempts: 0,
+      logGroup: new LogGroup(this, 'ForgeRunnerLogs', { retention: RetentionDays.ONE_WEEK, removalPolicy: RemovalPolicy.DESTROY }),
+    });
+
+    const worker = new NodejsFunction(this, 'TournamentWorker', {
+      entry: path.join(ROOT, 'server', 'worker.ts'),
+      handler: 'handler',
+      projectRoot: ROOT,
+      depsLockFilePath: path.join(ROOT, 'package-lock.json'),
+      runtime: Runtime.NODEJS_22_X,
+      architecture: Architecture.ARM_64,
+      memorySize: 512,
+      timeout: Duration.minutes(15),
+      retryAttempts: 0,
+      environment: { TABLE_NAME: table.tableName, BUCKET_NAME: bucket.bucketName, RUNNER_FUNCTION: runner.functionName },
+      logGroup: new LogGroup(this, 'TournamentWorkerLogs', { retention: RetentionDays.ONE_WEEK, removalPolicy: RemovalPolicy.DESTROY }),
+      bundling,
+    });
+    runner.grantInvoke(worker);
+    table.grantReadWriteData(worker);
+    bucket.grantPut(worker, 'results/*');
 
     const fn = new NodejsFunction(this, 'ExplainHandler', {
       entry: path.join(ROOT, 'server', 'lambda.ts'),
@@ -60,22 +112,18 @@ export class DraftAdvisorStack extends Stack {
         MODEL_ID,
         DAILY_CAP: '300',
         VISITOR_CAP: '30',
+        WORKER_FUNCTION: worker.functionName,
+        TOURNEY_DAILY_CAP: '40',
+        TOURNEY_VISITOR_CAP: '8',
       },
       logGroup: new LogGroup(this, 'ExplainHandlerLogs', {
         retention: RetentionDays.ONE_WEEK,
         removalPolicy: RemovalPolicy.DESTROY,
       }),
-      bundling: {
-        format: OutputFormat.ESM,
-        minify: true,
-        sourceMap: true,
-        target: 'node22',
-        // The AWS SDK v3 ships with the Lambda runtime; the Anthropic SDK is bundled.
-        externalModules: ['@aws-sdk/*'],
-        banner: "import { createRequire } from 'module'; const require = createRequire(import.meta.url);",
-      },
+      bundling,
     });
     table.grantReadWriteData(fn);
+    worker.grantInvoke(fn);
     // A global inference profile may route to the model in any region.
     fn.addToRolePolicy(
       new PolicyStatement({
@@ -89,20 +137,15 @@ export class DraftAdvisorStack extends Stack {
     );
 
     const api = new HttpApi(this, 'Api', { apiName: 'draft-advisor', createDefaultStage: false });
-    api.addRoutes({ path: '/api/explain', methods: [HttpMethod.POST], integration: new HttpLambdaIntegration('ExplainIntegration', fn) });
+    const integration = new HttpLambdaIntegration('ExplainIntegration', fn);
+    api.addRoutes({ path: '/api/explain', methods: [HttpMethod.POST], integration });
+    api.addRoutes({ path: '/api/tournament', methods: [HttpMethod.POST], integration });
+    api.addRoutes({ path: '/api/tournament/{id}', methods: [HttpMethod.GET], integration });
     new HttpStage(this, 'ApiStage', {
       httpApi: api,
       stageName: '$default',
       autoDeploy: true,
       throttle: { rateLimit: 5, burstLimit: 10 },
-    });
-
-    const bucket = new Bucket(this, 'SiteBucket', {
-      blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
-      encryption: BucketEncryption.S3_MANAGED,
-      enforceSSL: true,
-      removalPolicy: RemovalPolicy.DESTROY,
-      autoDeleteObjects: true,
     });
 
     const apiRequests = new OriginRequestPolicy(this, 'ApiRequests', {

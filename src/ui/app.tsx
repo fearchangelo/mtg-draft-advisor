@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { loadSet, type RawSet, type SetData } from '../advisor/data';
 import { Live } from './live';
 import { Practice } from './practice';
+import { CardPreview } from './cards';
 import { Tournament } from './tournament';
 
 type Mode = 'practice' | 'live' | 'tournament' | 'about';
@@ -51,7 +52,7 @@ export function App() {
             Live helper
           </button>
           <button type="button" class={mode === 'tournament' ? 'active' : ''} onClick={() => go('tournament')}>
-            Pod tournament
+            AI pods
           </button>
           <button type="button" class={mode === 'about' ? 'active' : ''} onClick={() => go('about')}>
             How it works
@@ -64,6 +65,7 @@ export function App() {
       {set && mode === 'live' && <Live set={set} />}
       {set && mode === 'tournament' && <Tournament set={set} />}
       {set && mode === 'about' && <About set={set} />}
+      {set && <CardPreview set={set} />}
       <footer>
         {set && (
           <p>

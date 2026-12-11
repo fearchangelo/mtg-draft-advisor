@@ -1,23 +1,33 @@
 /**
- * POST /api/explain behind CloudFront. Answers are cached by position, and two DynamoDB counters
- * cap spend: one per visitor per day and one for the whole site per day.
+ * The API behind CloudFront:
+ * - POST /api/explain: "Why this pick?". Answers are cached by position.
+ * - POST /api/tournament: starts a simulated tournament for a finished draft; GET /api/tournament/{id} polls it.
+ * DynamoDB counters cap spend: per visitor per day and for the whole site per day, separately for each.
  */
 
 import { createHash } from 'node:crypto';
 import { AnthropicBedrock } from '@anthropic-ai/bedrock-sdk';
 import { ConditionalCheckFailedException, DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
 import { DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda';
 import { loadSet, type RawSet, type SetData } from '../src/advisor/data';
 import TRK from '../public/data/TRK.json';
 import { adviceFor, BadRequest, describe, parseRequest, PROMPT_VERSION, SYSTEM } from './explain';
+import { parseTournament } from './tournament';
 
 const SETS: Record<string, SetData> = { TRK: loadSet(TRK as unknown as RawSet) };
 const TABLE = process.env.TABLE_NAME!;
 const MODEL = process.env.MODEL_ID ?? 'global.anthropic.claude-haiku-4-5-20251001-v1:0';
 const DAILY_CAP = Number(process.env.DAILY_CAP ?? 300);
 const VISITOR_CAP = Number(process.env.VISITOR_CAP ?? 30);
+const TOURNEY_DAILY_CAP = Number(process.env.TOURNEY_DAILY_CAP ?? 40);
+const TOURNEY_VISITOR_CAP = Number(process.env.TOURNEY_VISITOR_CAP ?? 8);
+const WORKER = process.env.WORKER_FUNCTION!;
 const MAX_BODY = 16 * 1024;
+/** A tournament still "running" after this long has died (the runner's own limit is 15 minutes). */
+const STALE_MS = 16 * 60 * 1000;
+const lambda = new LambdaClient({});
 
 const db = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 const claude = new AnthropicBedrock({ awsRegion: process.env.AWS_REGION, maxRetries: 1, timeout: 20_000 });
@@ -62,9 +72,54 @@ function visitor(event: APIGatewayProxyEventV2): string | null {
 export async function handler(event: APIGatewayProxyEventV2): Promise<APIGatewayProxyResultV2> {
   const who = visitor(event);
   if (!who) return json(403, { error: 'forbidden' });
+  if (event.routeKey === 'GET /api/tournament/{id}') return tournamentStatus(event.pathParameters?.id ?? '');
   const raw = event.isBase64Encoded ? Buffer.from(event.body ?? '', 'base64').toString('utf8') : (event.body ?? '');
   if (raw.length > MAX_BODY) return json(413, { error: 'too large' });
+  if (event.routeKey === 'POST /api/tournament') return startTournament(who, raw);
+  return explainPick(who, raw);
+}
 
+async function tournamentStatus(id: string): Promise<APIGatewayProxyResultV2> {
+  if (!/^[0-9a-f]{32}$/.test(id)) return json(400, { error: 'bad id' });
+  const item = (await db.send(new GetCommand({ TableName: TABLE, Key: { pk: `TOURNEY#${id}` } }))).Item;
+  if (!item) return json(404, { error: 'No such tournament' });
+  if (item.status === 'running' && Date.now() - item.created > STALE_MS) {
+    return json(200, { id, status: 'failed', error: 'The simulation took too long. Try again.' });
+  }
+  return json(200, { id, status: item.status, error: item.error, result: item.status === 'done' ? `results/${id}.json` : undefined });
+}
+
+async function startTournament(who: string, raw: string): Promise<APIGatewayProxyResultV2> {
+  let job;
+  try {
+    job = parseTournament(SETS, JSON.parse(raw));
+  } catch (e) {
+    if (e instanceof BadRequest || e instanceof SyntaxError) return json(400, { error: e.message });
+    throw e;
+  }
+  // The same draft and deck always give the same games, so a finished or running one is reused.
+  const existing = (await db.send(new GetCommand({ TableName: TABLE, Key: { pk: `TOURNEY#${job.id}` } }))).Item;
+  if (existing && (existing.status !== 'failed' && Date.now() - existing.created < STALE_MS || existing.status === 'done')) {
+    return json(200, { id: job.id, status: existing.status });
+  }
+  if (!(await take(`TVISITOR#${who}#${today()}`, TOURNEY_VISITOR_CAP))) {
+    return json(429, { error: `You have run ${TOURNEY_VISITOR_CAP} tournaments today. Come back tomorrow.` });
+  }
+  if (!(await take(`TDAILY#${today()}`, TOURNEY_DAILY_CAP))) {
+    return json(429, { error: 'The site has run today’s tournaments. Come back tomorrow.' });
+  }
+  await db.send(
+    new PutCommand({
+      TableName: TABLE,
+      Item: { pk: `TOURNEY#${job.id}`, status: 'running', created: Date.now(), ttl: inDays(90) },
+    }),
+  );
+  await lambda.send(new InvokeCommand({ FunctionName: WORKER, InvocationType: 'Event', Payload: Buffer.from(JSON.stringify(job)) }));
+  console.log(JSON.stringify({ event: 'tournament_started', id: job.id }));
+  return json(202, { id: job.id, status: 'running' });
+}
+
+async function explainPick(who: string, raw: string): Promise<APIGatewayProxyResultV2> {
   let parsed;
   try {
     parsed = parseRequest(SETS, JSON.parse(raw));

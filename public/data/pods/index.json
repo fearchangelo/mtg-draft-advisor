@@ -1,48 +1,42 @@
 [
  {
   "seed": 101,
-  "set": "TRK",
-  "champion": "Bot (seat 4)",
+  "champion": "moreno13",
   "strategy": "bot",
-  "archetype": "Dimir",
-  "pair": "UB"
+  "archetype": "Orzhov",
+  "pair": "WB"
  },
  {
   "seed": 102,
-  "set": "TRK",
-  "champion": "Bot (seat 8)",
-  "strategy": "bot",
-  "archetype": "Rakdos",
-  "pair": "BR"
+  "champion": "Keeney",
+  "strategy": "win-rate",
+  "archetype": "Boros",
+  "pair": "WR"
  },
  {
   "seed": 103,
-  "set": "TRK",
-  "champion": "Bot (seat 8)",
+  "champion": "manohito",
   "strategy": "bot",
   "archetype": "Simic",
   "pair": "UG"
  },
  {
   "seed": 104,
-  "set": "TRK",
-  "champion": "Win rate only (seat 3)",
+  "champion": "ChuChuMTFKR",
   "strategy": "win-rate",
   "archetype": "Gruul",
   "pair": "RG"
  },
  {
   "seed": 105,
-  "set": "TRK",
-  "champion": "Pick order (ATA) (seat 2)",
+  "champion": "MrTreeCat",
   "strategy": "pick-order",
   "archetype": "Orzhov",
   "pair": "WB"
  },
  {
   "seed": 106,
-  "set": "TRK",
-  "champion": "Contextual advisor (seat 5)",
+  "champion": "tchuco",
   "strategy": "advisor",
   "archetype": "Boros",
   "pair": "WR"
