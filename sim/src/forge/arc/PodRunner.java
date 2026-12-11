@@ -154,10 +154,11 @@ public final class PodRunner {
         out.addProperty("decided", result.has("winner"));
         out.add("log", result.get("log"));
         out.add("hands", result.get("hands"));
+        out.add("boards", result.get("boards"));
         return out;
     }
 
-    /** Records both hands when a turn reaches its first main phase, i.e. after the draw. */
+    /** Records both hands after each draw (first main phase), and both boards at the start and end of each turn. */
     public static final class HandWatcher {
         private final Game game;
         final JsonArray hands = new JsonArray();
@@ -166,8 +167,74 @@ public final class PodRunner {
             this.game = game;
         }
 
+        final JsonArray boards = new JsonArray();
+        private String lastBoard = "";
+
+        /**
+         * Both battlefields: at the upkeep (after untapping) as the turn's start, and at cleanup (after the end step)
+         * as its end. Identical permanents are grouped with a count.
+         */
+        void board(final String when) {
+            final int turn = game.getPhaseHandler().getTurn();
+            final String key = turn + when;
+            if (key.equals(lastBoard)) {
+                return;
+            }
+            lastBoard = key;
+            final JsonObject b = new JsonObject();
+            b.addProperty("turn", turn);
+            b.addProperty("when", when);
+            for (final Player p : game.getRegisteredPlayers()) { // getPlayers() drops a player who has lost
+                final Map<String, JsonObject> grouped = new java.util.LinkedHashMap<>();
+                final List<Card> cards = new ArrayList<>(p.getCardsIn(ZoneType.Battlefield));
+                // Lands first, then the rest in play order.
+                cards.sort(java.util.Comparator.comparing((Card c) -> !c.isLand()));
+                for (final Card c : cards) {
+                    final JsonObject o = new JsonObject();
+                    o.addProperty("n", c.getName());
+                    if (c.isTapped()) {
+                        o.addProperty("t", true);
+                    }
+                    if (c.isCreature()) {
+                        o.addProperty("pt", c.getNetPower() + "/" + c.getNetToughness());
+                    }
+                    if (c.isToken()) {
+                        o.addProperty("tok", true);
+                    }
+                    final StringBuilder counters = new StringBuilder();
+                    for (final var e : c.getCounters().entrySet()) {
+                        counters.append(counters.length() > 0 ? ", " : "").append(e.getElement().getName())
+                                .append(e.getCount() > 1 ? " ×" + e.getCount() : "");
+                    }
+                    if (counters.length() > 0) {
+                        o.addProperty("c", counters.toString());
+                    }
+                    final String k = o.toString();
+                    final JsonObject seen = grouped.get(k);
+                    if (seen == null) {
+                        o.addProperty("x", 1);
+                        grouped.put(k, o);
+                    } else {
+                        seen.addProperty("x", seen.get("x").getAsInt() + 1);
+                    }
+                }
+                final JsonArray list = new JsonArray();
+                grouped.values().forEach(list::add);
+                b.add(p.getName(), list);
+            }
+            boards.add(b);
+        }
+
         @Subscribe
         public void onPhase(final GameEventTurnPhase e) {
+            if (e.phase() == PhaseType.UPKEEP) {
+                board("start");
+                return;
+            }
+            if (e.phase() == PhaseType.CLEANUP) {
+                board("end");
+                return;
+            }
             if (e.phase() != PhaseType.MAIN1) {
                 return;
             }
@@ -218,6 +285,7 @@ public final class PodRunner {
         } catch (final Exception e) {
             out.addProperty("error", e.toString());
         }
+        watcher.board("end"); // the board when the game ended, usually mid-turn
         if (game.getOutcome() != null && !game.getOutcome().isDraw() && game.getOutcome().getWinningLobbyPlayer() != null) {
             out.addProperty("winner", game.getOutcome().getWinningLobbyPlayer().getName());
         }
@@ -229,6 +297,7 @@ public final class PodRunner {
         }
         out.add("log", log);
         out.add("hands", watcher.hands);
+        out.add("boards", watcher.boards);
         return out;
     }
 

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { SetData } from '../advisor/data';
 import { isBasic, type PodPlayer } from '../advisor/pod';
-import { loadPod, type PlayedGame, type PodResult, type StoredPod } from '../advisor/transcript';
+import { loadPod, type BoardCard, type PlayedGame, type PodResult, type StoredPod } from '../advisor/transcript';
 import { CardName, CardText } from './cards';
 import { ColorDots, ManaCost } from './components';
 import { deckText, storage, type SavedTournament } from './storage';
@@ -344,6 +344,7 @@ function GameView({ set, pod, game, round }: { set: SetData; pod: PodResult; gam
   const left = pod.players[game[L]];
   const right = pod.players[game[R]];
   const [showHands, setShowHands] = useState(true);
+  const [showBoards, setShowBoards] = useState(true);
   const [upTo, setUpTo] = useState(game.turns.length);
   const finished = upTo >= game.turns.length;
   const shown = game.turns.slice(0, upTo);
@@ -378,9 +379,14 @@ function GameView({ set, pod, game, round }: { set: SetData; pod: PodResult; gam
       <div class="legend">
         <span class="key-a">{left.name}</span>
         <span class="key-b">{right.name}</span>
-        {game.turns.some((t) => t.hands) && (
+        {game.turns.some((t) => t.boards) && (
           <label class="hands-toggle">
-            <input type="checkbox" checked={showHands} onChange={() => setShowHands((v) => !v)} /> Show hands
+            <input type="checkbox" checked={showBoards} onChange={() => setShowBoards((v) => !v)} /> Boards
+          </label>
+        )}
+        {game.turns.some((t) => t.hands) && (
+          <label class="hands-toggle toggle-2">
+            <input type="checkbox" checked={showHands} onChange={() => setShowHands((v) => !v)} /> Hands
           </label>
         )}
       </div>
@@ -419,8 +425,10 @@ function GameView({ set, pod, game, round }: { set: SetData; pod: PodResult; gam
                 {Math.max(t.life[L], 0)} – {Math.max(t.life[R], 0)}
               </span>
             </div>
+            {showBoards && t.boards?.start && <BoardView label="Start of turn" board={t.boards.start} sides={[L, R]} pod={pod} game={game} />}
             {showHands && t.hands && (
               <div class="hands">
+                <span class="board-label">Hands after the draw</span>
                 {([L, R] as Side[]).map((side) => (
                   <div key={side} class={`hand ${side === L ? 'hand-a' : 'hand-b'}`}>
                     <span class="hand-who">
@@ -455,9 +463,52 @@ function GameView({ set, pod, game, round }: { set: SetData; pod: PodResult; gam
                 ))}
               </ul>
             )}
+            {showBoards && t.boards?.end && <BoardView label="End of turn" board={t.boards.end} sides={[L, R]} pod={pod} game={game} />}
           </li>
         ))}
       </ol>
+    </div>
+  );
+}
+
+function BoardView({
+  label,
+  board,
+  sides,
+  pod,
+  game,
+}: {
+  label: string;
+  board: { a: BoardCard[]; b: BoardCard[] };
+  sides: Side[];
+  pod: PodResult;
+  game: PlayedGame;
+}) {
+  return (
+    <div class="hands board">
+      <span class="board-label">{label}</span>
+      {sides.map((side) => (
+        <div key={side} class={`hand ${side === sides[0] ? 'hand-a' : 'hand-b'}`}>
+          <span class="hand-who">{pod.players[game[side]].name}</span>
+          <span class="hand-cards">
+            {(board[side] ?? []).length === 0 ? (
+              <span class="muted">nothing</span>
+            ) : (
+              board[side].map((c, i) => (
+                <CardName key={i} name={c.n}>
+                  <span class={`hand-card perm ${c.t ? 'tapped' : ''} ${c.tok ? 'token' : ''}`} title={c.t ? 'tapped' : undefined}>
+                    {c.x > 1 && <b>{c.x}× </b>}
+                    {c.n}
+                    {c.pt && <span class="pt"> {c.pt}</span>}
+                    {c.c && <span class="ctr"> ({c.c})</span>}
+                    {c.t && <span class="tap-mark"> ↷</span>}
+                  </span>
+                </CardName>
+              ))
+            )}
+          </span>
+        </div>
+      ))}
     </div>
   );
 }

@@ -20,6 +20,25 @@ export interface Turn {
   life: { a: number; b: number };
   /** Both hands at the start of the turn's first main phase, after the draw. Missing in pods played before hands were recorded. */
   hands?: { a: string[]; b: string[] };
+  /** Both battlefields at the turn's upkeep (after untapping) and at its cleanup, or when the game ended. */
+  boards?: { start?: { a: BoardCard[]; b: BoardCard[] }; end?: { a: BoardCard[]; b: BoardCard[] } };
+}
+
+/** A group of identical permanents: name, count, tapped, power/toughness, token, counters. */
+export interface BoardCard {
+  n: string;
+  x: number;
+  t?: boolean;
+  pt?: string;
+  tok?: boolean;
+  c?: string;
+}
+
+export interface BoardRecord {
+  turn: number;
+  when: 'start' | 'end';
+  a: BoardCard[];
+  b: BoardCard[];
 }
 
 export interface HandRecord {
@@ -54,7 +73,7 @@ export interface PodResult extends PodSetup {
 
 /** What the Forge runner returns. */
 export interface RawBracket {
-  rounds: { name: string; games: { a: number; b: number; winner: number; decided: boolean; log: string[]; hands?: HandRecord[] }[] }[];
+  rounds: { name: string; games: { a: number; b: number; winner: number; decided: boolean; log: string[]; hands?: HandRecord[]; boards?: BoardRecord[] }[] }[];
   champion: number;
 }
 
@@ -118,8 +137,15 @@ function clean(text: string, names: { a: string; b: string }): string {
   return t.trim();
 }
 
-export function transcript(log: string[], names: { a: string; b: string }, hands: HandRecord[] = []): Transcript {
+export function transcript(
+  log: string[],
+  names: { a: string; b: string },
+  hands: HandRecord[] = [],
+  boardRecords: BoardRecord[] = [],
+): Transcript {
   const handAt = new Map(hands.map((h) => [h.turn, { a: h.a, b: h.b }]));
+  const boardAt = new Map<number, NonNullable<Turn['boards']>>();
+  for (const r of boardRecords) boardAt.set(r.turn, { ...boardAt.get(r.turn), [r.when]: { a: r.a, b: r.b } });
   const turns: Turn[] = [];
   const pregame: GameEvent[] = [];
   const life = { a: 20, b: 20 };
@@ -135,7 +161,16 @@ export function transcript(log: string[], names: { a: string; b: string }, hands
         const who = m[2] as 'a' | 'b';
         const turn = turns.length + 1;
         const hand = handAt.get(turn);
-        turns.push({ turn, round: Number(m[1]), player: names[who] ?? who, events: [], life: { ...life }, ...(hand ? { hands: hand } : {}) });
+        const boards = boardAt.get(turn);
+        turns.push({
+          turn,
+          round: Number(m[1]),
+          player: names[who] ?? who,
+          events: [],
+          life: { ...life },
+          ...(hand ? { hands: hand } : {}),
+          ...(boards ? { boards } : {}),
+        });
       }
       continue;
     }
@@ -176,7 +211,7 @@ export function podResult(setup: PodSetup, raw: RawBracket, human?: number): Pod
         b: g.b,
         winner: g.winner,
         decided: g.decided,
-        ...transcript(g.log, { a: setup.players[g.a].name, b: setup.players[g.b].name }, g.hands),
+        ...transcript(g.log, { a: setup.players[g.a].name, b: setup.players[g.b].name }, g.hands, g.boards),
       })),
     })),
     champion: raw.champion,

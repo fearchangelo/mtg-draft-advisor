@@ -81,6 +81,18 @@ describe('transcript', () => {
     ]);
   });
 
+  it('attaches each turn its start and end boards', () => {
+    const forest = { n: 'Forest', x: 1 };
+    const t = transcript(['Turn: Turn 1 (a)', 'Turn: Turn 1 (b)'], { a: 'A1', b: 'B1' }, [], [
+      { turn: 1, when: 'start', a: [], b: [] },
+      { turn: 1, when: 'end', a: [forest], b: [] },
+      { turn: 2, when: 'end', a: [forest], b: [{ n: 'Moopsy', x: 1, pt: '1/1', t: true }] },
+    ]);
+    expect(t.turns[0].boards).toEqual({ start: { a: [], b: [] }, end: { a: [forest], b: [] } });
+    expect(t.turns[1].boards?.start).toBeUndefined();
+    expect(t.turns[1].boards?.end?.b[0].pt).toBe('1/1');
+  });
+
   it('names players but leaves the article "a" alone', () => {
     const t = transcript(
       [

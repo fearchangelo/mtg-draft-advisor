@@ -8,10 +8,10 @@
  },
  {
   "seed": 102,
-  "champion": "Sarlanga",
-  "strategy": "win-rate",
-  "archetype": "Boros",
-  "pair": "WR"
+  "champion": "Keeney",
+  "strategy": "bot",
+  "archetype": "Rakdos",
+  "pair": "BR"
  },
  {
   "seed": 103,
@@ -22,23 +22,23 @@
  },
  {
   "seed": 104,
-  "champion": "Fransadness",
-  "strategy": "win-rate",
-  "archetype": "Gruul",
-  "pair": "RG"
- },
- {
-  "seed": 105,
-  "champion": "ShadowTitan1",
-  "strategy": "bot",
+  "champion": "Rarian",
+  "strategy": "pick-order",
   "archetype": "Orzhov",
   "pair": "WB"
  },
  {
+  "seed": 105,
+  "champion": "LeeMajorsJedi",
+  "strategy": "win-rate",
+  "archetype": "Izzet",
+  "pair": "UR"
+ },
+ {
   "seed": 106,
-  "champion": "_Shikamaru_",
-  "strategy": "bot",
-  "archetype": "Simic",
-  "pair": "UG"
+  "champion": "Univerce",
+  "strategy": "advisor",
+  "archetype": "Boros",
+  "pair": "WR"
  }
 ]
