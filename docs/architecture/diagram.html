@@ -1,0 +1,344 @@
+<!doctype html>
+<!--
+  Source of docs/architecture.png, the AWS architecture diagram in README.md,
+  laid out by hand in the style of AWS reference architecture diagrams.
+  Mirrors infra/lib/stack.ts (DraftAdvisorStack in ca-central-1): update it
+  alongside infra/ changes, then re-render with
+  `node docs/architecture/render.mjs`. Icons: AWS Architecture Icons.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Draft Advisor on AWS</title>
+    <style>
+      :root {
+        --ink: #232f3e;
+        --muted: #545b64;
+        --line: #232f3e;
+        --region: #00a4a6;
+        --group: #7d8998;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #fff;
+        font-family: "Amazon Ember", "Helvetica Neue", Helvetica, Arial, sans-serif;
+        color: var(--ink);
+      }
+      #canvas {
+        position: relative;
+        width: 1800px;
+        height: 1090px;
+        overflow: hidden;
+      }
+      svg {
+        position: absolute;
+        inset: 0;
+      }
+      header {
+        position: absolute;
+        left: 30px;
+        top: 22px;
+        right: 30px;
+        border-bottom: 2px solid var(--ink);
+        padding-bottom: 12px;
+      }
+      header h1 {
+        margin: 0;
+        font-size: 28px;
+        font-weight: 700;
+      }
+      header p {
+        margin: 4px 0 0;
+        font-size: 15px;
+        color: var(--muted);
+      }
+      #panel {
+        position: absolute;
+        left: 1150px;
+        top: 120px;
+        width: 620px;
+        font-size: 13.5px;
+        line-height: 1.42;
+      }
+      #panel h2 {
+        margin: 0 0 12px;
+        font-size: 17px;
+      }
+      #panel ol {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      #panel li {
+        position: relative;
+        padding-left: 38px;
+        margin-bottom: 13px;
+      }
+      #panel li::before {
+        content: attr(data-n);
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        background: var(--ink);
+        color: #fff;
+        font-weight: 700;
+        font-size: 14px;
+        line-height: 26px;
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="canvas">
+      <svg id="diagram" width="1800" height="1090" xmlns="http://www.w3.org/2000/svg"></svg>
+      <header>
+        <h1>Draft Advisor on AWS</h1>
+        <p>
+          Contextual Magic: The Gathering pick advice with Claude explanations, and 8-player tournaments
+          played out by the Forge rules engine on Lambda. Pay-per-use, with no always-on compute.
+        </p>
+      </header>
+      <section id="panel">
+        <h2>How it works</h2>
+        <ol>
+          <li data-n="1">
+            The browser loads the app and the set's card data from <b>Amazon CloudFront</b>, backed
+            by a private <b>Amazon S3</b> bucket. The advisor itself runs in the browser; card images
+            come from Scryfall's CDN.
+          </li>
+          <li data-n="2">
+            <i>Why this suggestion?</i> calls an <b>Amazon API Gateway</b> HTTP API (throttled to 5
+            requests a second) through CloudFront. The <b>AWS Lambda</b> API handler receives only
+            card ids and recomputes the advice from its own copy of the data.
+          </li>
+          <li data-n="3">
+            <b>Amazon Bedrock</b> (Claude Haiku 4.5, global cross-region inference) writes the
+            explanation. <b>Amazon DynamoDB</b> caches answers for 30 days and holds per-visitor and
+            site-wide daily caps.
+          </li>
+          <li data-n="4">
+            Starting a tournament: the handler replays the draft to check every pick, checks the caps
+            (8 per visitor, 20 per site a day) and invokes the worker <b>Lambda</b> asynchronously.
+          </li>
+          <li data-n="5">
+            The worker plays the 7-game bracket one game per call to the Forge runner, writing which
+            game is being played to DynamoDB. The page polls it for its progress bar.
+          </li>
+          <li data-n="6">
+            The Forge runner is a Java 21 <b>Lambda</b> (3 GB, Arm) running the Forge rules engine.
+            The same AI with Monte Carlo search pilots both decks.
+          </li>
+          <li data-n="7">
+            The worker stores Forge's raw game logs in S3 (kept 90 days). The page loads them through
+            CloudFront and turns them into replays; identical inputs reuse the cached result.
+          </li>
+          <li data-n="8">
+            Offline, a Python + DuckDB pipeline turns 17lands public draft and game logs and Scryfall
+            card data into the card JSON, which AWS CDK deploys to S3.
+          </li>
+          <li data-n="9">
+            <b>Amazon CloudWatch Logs</b> keeps one week of function logs. <b>AWS Budgets</b> alerts
+            on monthly spend, which the caps hold to a few dollars at most.
+          </li>
+        </ol>
+      </section>
+    </div>
+
+    <script>
+      const ICON = 56;
+
+      // Each service: icon, centre point, label lines (drawn under the icon).
+      const nodes = [
+        { icon: "users", x: 90, y: 520, label: ["Web browser"] },
+
+        { icon: "cloudfront", x: 290, y: 520, label: ["Amazon", "CloudFront"] },
+
+        { icon: "bedrock", x: 720, y: 290, label: ["Amazon Bedrock", "Claude Haiku 4.5"] },
+        { icon: "api-gateway", x: 520, y: 520, label: ["Amazon API Gateway", "HTTP API"] },
+        { icon: "lambda", x: 720, y: 520, label: ["AWS Lambda", "API handler"] },
+        { icon: "dynamodb", x: 960, y: 520, label: ["Amazon DynamoDB", "cache, status, caps"] },
+
+        { icon: "s3", x: 520, y: 760, label: ["Amazon S3", "app, card data,", "game logs"] },
+        { icon: "lambda", x: 720, y: 760, label: ["AWS Lambda", "tournament worker"] },
+        { icon: "lambda", x: 960, y: 760, label: ["AWS Lambda", "Forge runner (Java 21)"] },
+
+        { icon: "cloudwatch", x: 660, y: 935, label: ["Amazon CloudWatch", "Logs"] },
+        { icon: "budgets", x: 840, y: 935, label: ["AWS Budgets"] },
+      ];
+
+      // Group boxes: [x, y, width, height, label, style].
+      const groups = [
+        { x: 30, y: 430, w: 120, h: 170, label: "Users", style: "plain" },
+        { x: 190, y: 118, w: 920, h: 922, label: "AWS Cloud", style: "cloud" },
+        { x: 375, y: 170, w: 715, h: 852, label: "Region: ca-central-1", style: "region" },
+        { x: 575, y: 880, w: 350, h: 128, label: "Monitoring and cost", style: "dashed" },
+      ];
+
+      // Services outside AWS: plain boxes.
+      const externals = [
+        { x: 20, y: 660, w: 140, h: 70, title: "Card images", sub: "Scryfall CDN" },
+        { x: 14, y: 880, w: 152, h: 70, title: "Data pipeline", sub: "17lands + Scryfall" },
+      ];
+
+      // Arrows as orthogonal polylines; the last point gets the arrowhead.
+      const edges = [
+        // Browser to CloudFront, and to Scryfall's images.
+        { p: [[150, 520], [256, 520]] },
+        { p: [[90, 600], [90, 658]] },
+        // CloudFront to the API and to the bucket.
+        { p: [[324, 520], [486, 520]] },
+        { p: [[410, 520], [410, 745], [486, 745]] },
+        // API Gateway -> API handler -> DynamoDB, Bedrock and the worker.
+        { p: [[554, 520], [686, 520]] },
+        { p: [[754, 505], [926, 505]] },
+        { p: [[720, 486], [720, 362]] },
+        { p: [[720, 600], [720, 726]], dotted: true },
+        // Worker -> runner, progress to DynamoDB, logs to S3.
+        { p: [[754, 775], [926, 775]] },
+        { p: [[754, 745], [840, 745], [840, 535], [926, 535]] },
+        { p: [[686, 760], [554, 760]] },
+        // Pipeline deploys the card data.
+        { p: [[166, 915], [450, 915], [450, 775], [486, 775]] },
+      ];
+
+      // Numbered step markers, matching the panel on the right.
+      const steps = [
+        [1, 208, 498],
+        [2, 620, 498],
+        [3, 760, 410],
+        [4, 745, 665],
+        [5, 860, 640],
+        [6, 1015, 700],
+        [7, 620, 738],
+        [8, 300, 893],
+        [9, 750, 860],
+      ];
+
+      const NS = "http://www.w3.org/2000/svg";
+      const svg = document.getElementById("diagram");
+      const el = (name, attrs, parent = svg) => {
+        const e = document.createElementNS(NS, name);
+        for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+        parent.appendChild(e);
+        return e;
+      };
+      const text = (x, y, lines, attrs = {}) => {
+        const t = el("text", {
+          x,
+          y,
+          "text-anchor": "middle",
+          "font-size": 13,
+          fill: "#232f3e",
+          ...attrs,
+        });
+        lines.forEach((line, i) => {
+          const s = el("tspan", { x, dy: i === 0 ? 0 : 16 }, t);
+          s.textContent = line;
+        });
+        return t;
+      };
+
+      const defs = el("defs", {});
+      const marker = el(
+        "marker",
+        {
+          id: "arrow",
+          viewBox: "0 0 10 10",
+          refX: 9,
+          refY: 5,
+          markerWidth: 9,
+          markerHeight: 9,
+          orient: "auto",
+        },
+        defs,
+      );
+      el("path", { d: "M0,0 L10,5 L0,10 z", fill: "#232f3e" }, marker);
+
+      for (const g of groups) {
+        const styles = {
+          plain: { stroke: "#7d8998", "stroke-width": 1, fill: "#fafafa" },
+          cloud: { stroke: "#232f3e", "stroke-width": 1.5, fill: "none" },
+          region: {
+            stroke: "#00a4a6",
+            "stroke-width": 1.5,
+            "stroke-dasharray": "6 4",
+            fill: "none",
+          },
+          dashed: { stroke: "#7d8998", "stroke-width": 1, "stroke-dasharray": "4 3", fill: "none" },
+        };
+        el("rect", { x: g.x, y: g.y, width: g.w, height: g.h, ...styles[g.style] });
+        if (g.style === "cloud") {
+          el("rect", { x: g.x, y: g.y, width: 34, height: 26, fill: "#232f3e" });
+          el("image", {
+            href: "icons/aws-cloud.png",
+            x: g.x + 4,
+            y: g.y + 4,
+            width: 26,
+            height: 18,
+          });
+          const t = el("text", { x: g.x + 42, y: g.y + 18, "font-size": 14, fill: "#232f3e" });
+          t.textContent = g.label;
+        } else {
+          const color = g.style === "region" ? "#00a4a6" : "#545b64";
+          const anchor = g.style === "plain" ? "middle" : "start";
+          const t = el("text", {
+            x: g.style === "plain" ? g.x + g.w / 2 : g.x + 10,
+            y: g.y + 20,
+            "font-size": 14,
+            fill: color,
+            "text-anchor": anchor,
+          });
+          t.textContent = g.label;
+        }
+      }
+
+      for (const e of edges) {
+        el("polyline", {
+          points: e.p.map((pt) => pt.join(",")).join(" "),
+          fill: "none",
+          stroke: "#232f3e",
+          "stroke-width": 1.5,
+          ...(e.dotted ? { "stroke-dasharray": "3 3" } : {}),
+          ...(e.head === false ? {} : { "marker-end": "url(#arrow)" }),
+        });
+      }
+
+      for (const n of nodes) {
+        el("image", {
+          href: `icons/${n.icon}.png`,
+          x: n.x - ICON / 2,
+          y: n.y - ICON / 2,
+          width: ICON,
+          height: ICON,
+        });
+        text(n.x, n.y + ICON / 2 + 17, n.label);
+      }
+
+      for (const x of externals) {
+        el("rect", {
+          x: x.x,
+          y: x.y,
+          width: x.w,
+          height: x.h,
+          rx: 4,
+          fill: "#fff",
+          stroke: "#7d8998",
+          "stroke-width": 1,
+        });
+        text(x.x + x.w / 2, x.y + 30, [x.title], { "font-weight": 700 });
+        text(x.x + x.w / 2, x.y + 50, [x.sub], { fill: "#545b64", "font-size": 12.5 });
+      }
+
+      for (const [n, x, y] of steps) {
+        el("circle", { cx: x, cy: y, r: 13, fill: "#232f3e" });
+        text(x, y + 5, [String(n)], { fill: "#fff", "font-size": 14, "font-weight": 700 });
+      }
+    </script>
+  </body>
+</html>

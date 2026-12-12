@@ -52,7 +52,7 @@ Weights were tuned on the other half of the held-out drafts. Details and caveats
 
 When a practice draft ends, the advisor builds a 40-card deck from your picks. You can swap cards and basics, then submit it. Your
 deck and the seven AI drafters' decks are seeded into an 8-player single-elimination bracket by estimated strength. Forge
-(the [mimimagic](https://github.com/fearchangelo/mimimagic) fork) plays the seven games, with the fork's improved AI piloting every deck (its flat Monte Carlo search with arc-mtg-ai's block
+(mimimagic, my fork of [Forge](https://github.com/Card-Forge/forge)) plays the seven games, with the fork's improved AI piloting every deck (its flat Monte Carlo search with arc-mtg-ai's block
 search, at standard strength), so the
 deck is the only difference. The page shows how you did, every result, a turn-by-turn replay of each game with life totals, hands and both boards at the start and end of every turn, and all
 eight decklists. Hovering a card name shows the card.
@@ -90,30 +90,18 @@ the shared AI, not a handicap on your seat, and the per-turn boards in each repl
 
 ## Architecture
 
-```mermaid
-flowchart LR
-  subgraph offline [Data pipeline: Python + DuckDB]
-    L[17lands public datasets<br/>draft + game logs] --> B[pipeline/build.py]
-    S[Scryfall API] --> B
-    B --> J[public/data/TRK.json<br/>cards, stats, real packs]
-    B --> E[held-out drafts<br/>for npm run eval]
-  end
-  subgraph aws [AWS: CDK, pay-per-use]
-    CF[CloudFront] --> S3[(S3: app + card data)]
-    CF -- /api/explain --> GW[HTTP API<br/>throttled] --> FN[Lambda]
-    FN --> DDB[(DynamoDB<br/>answer cache, daily caps)]
-    FN --> BR[Bedrock<br/>Claude Haiku 4.5]
-  end
-  J --> S3
-  U[Browser: advisor runs locally] --> CF
-```
+![AWS architecture: the browser reaches Amazon CloudFront, which serves the app and card data from Amazon S3 and routes /api to an API Gateway HTTP API. A Lambda API handler uses DynamoDB for caches and caps, calls Amazon Bedrock (Claude Haiku 4.5) for explanations, and invokes a tournament worker Lambda asynchronously; the worker calls a Java 21 Forge runner Lambda once per game, records progress in DynamoDB and stores game logs in S3. An offline data pipeline builds the card data from 17lands and Scryfall.](docs/architecture.png)
+
+The diagram is drawn in [`docs/architecture/diagram.html`](docs/architecture/diagram.html): update it when
+`infra/` changes, then re-render it with `node docs/architecture/render.mjs`.
 
 - **The advisor runs in the browser.** `src/advisor` is plain TypeScript with no dependencies; the
   page, the eval script, the bots and the Lambda all use the same code.
 - **The Lambda doesn't trust the browser.** It receives only card ids, recomputes the advice from its
   own copy of the data, and builds the prompt from that, so nothing a visitor types reaches the model.
 - **Spend is capped.** Answers are cached per position for 30 days; DynamoDB counters allow 30
-  explanations per visitor per day and 300 for the whole site; API Gateway throttles at 5 req/s.
+  explanations per visitor per day and 300 for the whole site, and 8 tournaments per visitor and 20 for
+  the site; API Gateway throttles at 5 req/s. Nothing runs while the site is idle.
 
 ## Decisions and tradeoffs
 

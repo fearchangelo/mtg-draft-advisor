@@ -67,7 +67,7 @@ export class DraftAdvisorStack extends Stack {
       banner: "import { createRequire } from 'module'; const require = createRequire(import.meta.url);",
     };
 
-    // Forge (the mimimagic fork) plays a whole bracket in one JVM: sim/build.sh builds this package.
+    // Forge (the mimimagic fork) plays one game per call from the worker: sim/build.sh builds this package.
     const runner = new LambdaFunction(this, 'ForgeRunner', {
       runtime: Runtime.JAVA_21,
       architecture: Architecture.ARM_64,
