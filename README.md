@@ -54,17 +54,39 @@ When a practice draft ends, the advisor builds a 40-card deck from your picks. Y
 deck and the seven AI drafters' decks are seeded into an 8-player single-elimination bracket by estimated strength. Forge
 (the [mimimagic](https://github.com/fearchangelo/mimimagic) fork) plays the seven games, with the fork's improved AI piloting every deck (its flat Monte Carlo search with arc-mtg-ai's block
 search, at standard strength), so the
-deck is the only difference. The page shows how you did, every result, a turn-by-turn replay of each game with life totals, and all
+deck is the only difference. The page shows how you did, every result, a turn-by-turn replay of each game with life totals, hands and both boards at the start and end of every turn, and all
 eight decklists. Hovering a card name shows the card.
 
 - The client sends only the draft seed, its 42 picks and the deck. The server replays the draft to check every pick and rebuilds
   the AI decks itself, so nobody can submit cards they didn't draft.
-- `forge.arc.PodRunner` (`sim/`) plays the whole bracket in one JVM, on a Java 21 Lambda (3 GB, two to three minutes per tournament,
-  about $0.005). A Node worker invoked asynchronously calls it and stores Forge's raw logs in S3. The page turns them into
+- `forge.arc.PodRunner` (`sim/`) plays the games on a Java 21 Lambda (3 GB, two to three minutes per tournament, about $0.005).
+  A Node worker invoked asynchronously calls it once per game, records which game is being played (the page shows a progress
+  bar), and stores Forge's raw logs in S3. The page turns them into
   transcripts, so formatting fixes reach old results. The same inputs always give the same games, so results are cached by input
   and can be shared with a permalink.
 - Caps: 8 tournaments per visitor per day, 20 for the whole site (at most about $3 a month).
 - The "AI pods" tab shows all-AI pods, two drafters of each strategy, made with `sim/build.sh` and `npx tsx scripts/pod.ts <seed>...`.
+
+### Is the AI fair to your deck?
+
+A fair question when the AI that loses with your deck is the same one that beat it. Both seats in every game are set up
+identically: the same `LobbyPlayerAi` with the default profile and the same search strength, and the runner never learns which
+seat is the human's. Who plays first is a seeded coin flip.
+
+The stored results agree. Across the first 14 human tournaments on the live site (24 games):
+
+| | Human seat | An average seat |
+|---|---|---|
+| Games won | 12 of 24 (50%) | 50% |
+| Tournaments won | 3 of 14 (21%) | 1 in 8 (12.5%) |
+| Out in the quarterfinals | 7 of 14 | 50% |
+
+Starting first barely mattered: across all 98 stored games, the player who started won 51.
+
+It can still feel unfair, for two reasons. A single-elimination bracket ends half of all runs after one game, and you watch your
+own losses far more closely than anyone else's. And Forge's AI plays simple creatures well and complicated cards (activated
+abilities, tricks, cards that need a plan) less well, so a deck built around those loses more to its pilot. That is a limit of
+the shared AI, not a handicap on your seat, and the per-turn boards in each replay make the misplays easy to spot.
 
 ## Architecture
 
