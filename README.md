@@ -141,7 +141,10 @@ from [17lands public datasets](https://www.17lands.com/public_datasets)). It tak
 | `scripts/eval.ts` | held-out evaluation |
 | `infra/` | AWS CDK stack |
 
-## Credits
+## License and credits
+
+The code is [MIT](LICENSE). The data and card content below keep their own terms.
+
 
 Card statistics: [17lands](https://www.17lands.com/public_datasets) public data, CC BY 4.0. Card
 data and images: [Scryfall](https://scryfall.com).

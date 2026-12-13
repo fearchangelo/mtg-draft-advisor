@@ -2,6 +2,7 @@
   "name": "mtg-draft-advisor",
   "private": true,
   "version": "0.1.0",
+  "license": "MIT",
   "description": "Contextual Magic: The Gathering draft-pick advisor built on 17lands public data",
   "type": "module",
   "scripts": {
